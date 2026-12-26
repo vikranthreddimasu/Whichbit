@@ -73,14 +73,14 @@ import Testing
 }
 
 @Test @MainActor func projectDrawers() throws {
-    let folder = URL.temporaryDirectory.appending(path:UUID().uuidString)
-    let desk = Desk(library:Library(folder:folder))
-    defer { desk.flush(); try? FileManager.default.removeItem(at:folder) }
+    let fixture = TestWorkspace()
+    defer { fixture.close() }
+    let desk = fixture.desk
     desk.toggleDrawer(.sources)
     desk.show(.source(desk.book.sources[0].id))
     desk.back()
     #expect(desk.drawer == .sources && desk.panel == nil)
-    desk.toggleStudio()
+    desk.toggleDrawer(.studio)
     desk.show(.output(desk.book.outputs[0].id))
     desk.focusPassage(1)
     desk.back()
@@ -95,9 +95,9 @@ import Testing
 }
 
 @Test @MainActor func navigateChatsAndDrafts() throws {
-    let folder = URL.temporaryDirectory.appending(path:UUID().uuidString)
-    let desk = Desk(library:Library(folder:folder))
-    defer { desk.flush(); try? FileManager.default.removeItem(at:folder) }
+    let fixture = TestWorkspace()
+    defer { fixture.close() }
+    let desk = fixture.desk
     let first = desk.book.chatID
     desk.question = "First draft"
     desk.startChat()
@@ -115,9 +115,9 @@ import Testing
 }
 
 @Test @MainActor func filteredSourceSelection() throws {
-    let folder = URL.temporaryDirectory.appending(path:UUID().uuidString)
-    let desk = Desk(library:Library(folder:folder))
-    defer { desk.flush(); try? FileManager.default.removeItem(at:folder) }
+    let fixture = TestWorkspace()
+    defer { fixture.close() }
+    let desk = fixture.desk
     let subset = Set(desk.book.sources.prefix(2).map(\.id))
     let all = desk.book.sources.count
     desk.selectMatches(subset,included:false)
@@ -128,10 +128,9 @@ import Testing
 }
 
 @Test @MainActor func inactiveChatMenuKeepsWorkspace() throws {
-    let folder = URL.temporaryDirectory.appending(path:UUID().uuidString)
-    let library = Library(folder:folder)
-    let desk = Desk(library:library)
-    defer { desk.flush(); try? FileManager.default.removeItem(at:folder) }
+    let fixture = TestWorkspace()
+    defer { fixture.close() }
+    let desk = fixture.desk
     let original = desk.book.id
     let past = ConversationLog(turns:[],name:"Fieldwork",draft:"Keep these notes")
     var other = Notebook(title:"Archive")
@@ -149,16 +148,16 @@ import Testing
     desk.deleteChat(ChatRowID(notebook:other.id,chat:other.chatID))
     #expect(desk.book.id == original && desk.question == "Unsent")
     #expect(desk.panel?.id == reader.uuidString)
-    let saved = try Notebook.decode(Data(contentsOf:library.url(other.id)))
+    let saved = try Notebook.decode(Data(contentsOf:fixture.library.url(other.id)))
     #expect(saved.chatDraft == "Keep these notes" && saved.chatID == past.id)
     desk.switchTo(try #require(desk.others.first))
     #expect(desk.question == "Keep these notes")
 }
 
 @Test @MainActor func cycleChatsInSidebarOrder() throws {
-    let folder = URL.temporaryDirectory.appending(path:UUID().uuidString)
-    let desk = Desk(library:Library(folder:folder))
-    defer { desk.flush(); try? FileManager.default.removeItem(at:folder) }
+    let fixture = TestWorkspace()
+    defer { fixture.close() }
+    let desk = fixture.desk
     desk.editChat(desk.book.chatID,name:"One")
     let pinned = ConversationLog(turns:[],name:"Two",pinned:true)
     desk.book.history = [pinned]
@@ -169,4 +168,36 @@ import Testing
         desk.moveChat(1)
         #expect(desk.book.chatName == "One" && desk.question == "My draft")
     }
+}
+
+@Test @MainActor func workspacePreferencesAreIsolated() throws {
+    let suite = UUID().uuidString
+    let first = try #require(UserDefaults(suiteName: suite))
+    let second = try #require(UserDefaults(suiteName: suite + ".other"))
+    defer {
+        first.removePersistentDomain(forName: suite)
+        second.removePersistentDomain(forName: suite + ".other")
+    }
+    let fixture = TestWorkspace(preferences: first)
+    defer { fixture.close() }
+    let desk = fixture.desk
+    let sampleID = desk.book.id
+    let project = Notebook(title: "Fieldwork")
+    desk.switchTo(project, new: true)
+    desk.engine.model = "gemma4:12b"
+    desk.engine.context = 4096
+    desk.flush()
+
+    let other = Desk(library: fixture.library, preferences: second)
+    #expect(other.engine.model.isEmpty)
+    #expect(other.engine.context == 8192)
+    other.switchTo(try #require(other.others.first { $0.id == sampleID }))
+    other.engine.model = "gpt-oss:20b"
+    other.flush()
+
+    let reopened = Desk(library: fixture.library, preferences: first)
+    #expect(reopened.book.id == project.id)
+    #expect(reopened.engine.model == "gemma4:12b")
+    #expect(reopened.engine.context == 4096)
+    #expect(second.string(forKey: "notebook") == sampleID.uuidString)
 }

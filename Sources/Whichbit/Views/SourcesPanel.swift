@@ -89,3 +89,16 @@ struct SourcesPanel: View {
     }
 
 }
+
+extension Source {
+    var symbol: String {
+        switch kind {
+        case "Web": "globe"
+        case "PDF": "doc.richtext"
+        case "Scan": "photo"
+        case "Survey","CSV","TSV": "tablecells"
+        case "Memo","Note": "note.text"
+        default: "doc.text"
+        }
+    }
+}
