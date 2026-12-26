@@ -76,3 +76,7 @@ The visual fixtures cover browsing, task search, choosing a size and the large-m
 ## Whichbit 1.5.1 guided model choice
 
 Run `scripts/swift test --filter guidedChoice` for task preferences, installed aliases, disk space and context limits. In Settings → Local models, change tasks without pressing Download and verify that the active model stays unchanged. Check Manage model when the only installed model matches. Browse the library, filter, select Help me choose, then reopen the library and verify the filter remains. The setup, installed and compare captures cover both appearances.
+
+## Whichbit 1.6.0
+
+The Apple silicon release was checked with the live Ollama directory, a dedicated local Ollama server, chat, Studio, and light and dark AppKit captures. The separate model lifecycle download was skipped for this release. CI runs the offline suite. The APFS disk image passed verification, including strict signature checks of the mounted app and the Applications symlink. The build is ad hoc signed. Testing an existing Mac installation does not cover a quarantined download on a clean Mac.
