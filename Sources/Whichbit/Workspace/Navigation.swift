@@ -63,7 +63,7 @@ struct ReadingHistory {
 
 extension Desk {
     private var currentReading: ReadingHistory.Place? {
-        guard !busy, page == .notebook, fly == nil, !renamingTitle else { return nil }
+        guard !navigationBlocked, page == .notebook, fly == nil, !renamingTitle else { return nil }
         return ReadingHistory.Place(panel,chat:book.chatID,query:readerQuery,passage:outputPassage)
     }
 
@@ -90,22 +90,22 @@ extension Desk {
 
 extension Desk {
     func toggle(_ source: Source) {
-        if let i = book.sources.firstIndex(where:{ $0.id == source.id }) { book.sources[i].selected.toggle(); save() }
+        if let i = book.sources.firstIndex(where:{ $0.id == source.id }) { book.sources[i].selected.toggle(); save(debounce:true) }
     }
     func select(_ id: UUID?) {
         var sources = book.sources
         for i in sources.indices { sources[i].selected = id == nil || sources[i].id == id }
         book.sources = sources
-        save()
+        save(debounce:true)
     }
     func selectMatches(_ matches: Set<UUID>, included: Bool) {
         var sources = book.sources
         for i in sources.indices where matches.contains(sources[i].id) { sources[i].selected = included }
         book.sources = sources
-        save()
+        save(debounce:true)
     }
     func startChat() {
-        guard !busy else { return }
+        guard !navigationBlocked else { return }
         page = .notebook
         fly = nil
         resetConversationView()
@@ -133,27 +133,27 @@ extension Desk {
         if panel == nil { readingHistory.record(nil,chat:book.chatID,query:"",passage:nil) }
         resetConversationView()
         book.setCurrent(chat)
-        question = chat.draft ?? ""
+        question = destination == currentRow && chat.draft == recoveryPrompt ? "" : (chat.draft ?? "")
         save()
     }
     private func storeCurrent() {
         var current = book.currentChat
-        current.draft = question.isEmpty ? nil : question
-        if !current.isBlank { book.history = [current] + (book.history ?? []) }
+        current.draft = persistedDraft
+        if !current.isBlank || destination == currentRow { book.history = [current] + (book.history ?? []) }
     }
     func archiveChat() {
-        guard !busy, !book.turns.isEmpty || book.chatName != nil || book.chatPinned == true || !question.trimmed.isEmpty else { return }
+        guard !navigationBlocked, destination == currentRow || !book.turns.isEmpty || book.chatName != nil || book.chatPinned == true || !question.trimmed.isEmpty else { return }
         storeCurrent()
         activate(ConversationLog(turns:[],date:Date()))
     }
     func resume(_ thread: ConversationLog) {
-        guard !busy, let i = book.history?.firstIndex(where:{ $0.id == thread.id }),
+        guard !navigationBlocked, let i = book.history?.firstIndex(where:{ $0.id == thread.id }),
               let next = book.history?.remove(at:i) else { return }
         storeCurrent()
         activate(next)
     }
     func moveChat(_ delta: Int) {
-        guard !busy else { return }
+        guard !navigationBlocked else { return }
         let chats = book.chats
         guard chats.count > 1, let current = chats.firstIndex(where:{ $0.id == book.chatID }) else { return }
         let next = (current + delta % chats.count + chats.count) % chats.count
@@ -161,16 +161,14 @@ extension Desk {
         focusRequest += 1
     }
     func openChat(_ id: UUID, in notebook: UUID) {
-        guard !busy else { return }
+        guard !navigationBlocked else { return }
         if book.id != notebook, let target = others.first(where:{ $0.id == notebook }) { switchTo(target) }
         guard book.id == notebook else { return }
         if book.chatID == id { resetConversationView() }
         else if let next = book.history?.first(where:{ $0.id == id }) { resume(next) }
     }
-    func chat(at row: ChatRowID) -> ConversationLog? {
-        let target = book.id == row.notebook ? book : others.first { $0.id == row.notebook }
-        guard let target else { return nil }
-        return target.chatID == row.chat ? target.currentChat : target.history?.first { $0.id == row.chat }
+    func chat(at row: ChatRowID) -> NotebookSummary.Chat? {
+        catalog.first { $0.id == row.notebook }?.chats.first { $0.id == row.chat }
     }
     func editChat(_ id: UUID, name: String? = nil, pin: Bool? = nil) {
         editChat(ChatRowID(notebook:book.id,chat:id),name:name,pin:pin)

@@ -107,7 +107,7 @@ struct GenerationPanel: View {
                 }
             }
             Spacer(minLength:0)
-            if desk.activeFormat == format {
+            if desk.showingJob && desk.activeFormat == format {
                 HStack {
                     ProgressView().controlSize(.small); Text(desk.activity).muted(); Spacer()
                     Action("Stop") { desk.job?.cancel() }

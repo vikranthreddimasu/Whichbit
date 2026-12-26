@@ -27,5 +27,6 @@ struct Library: Sendable {
     }
     func save(_ book: Notebook) throws {
         try JSONEncoder().encode(book).write(to:url(book.id),options:.atomic)
+        try? cacheSummary(book)
     }
 }

@@ -23,7 +23,10 @@ struct Source: Identifiable, Codable {
     var title: String
     var kind = "Text"
     var origin: String?
-    var pages: [Page]
+    // Pages are immutable. A fresh decode or replacement starts a new cache generation.
+    let pages: [Page]
+    let revision = UUID()
+    enum CodingKeys: String, CodingKey { case id, title, kind, origin, pages, selected }
     var selected = true
     var text: String { pages.map(\.text).joined(separator: "\n\n") }
     var words: Int { pages.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count } }

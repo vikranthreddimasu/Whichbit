@@ -80,7 +80,7 @@ func live() async throws {
     }
 }
 
-@Test func pdfRoundTrip() throws {
+@Test func pdfRoundTrip() async throws {
     var sample = Notebook.sample.outputs[1]
     sample.format = .slides
     let pages = try Importer.pdf(PrintExport.render(sample))
@@ -93,6 +93,11 @@ func live() async throws {
     let extracted = exported.map(\.text).joined(separator:" ").split(whereSeparator: \.isWhitespace).joined(separator:" ")
     #expect(extracted.components(separatedBy:"Twigs").count == 3001)
     #expect(extracted.contains("End of notebook"))
+    let book = Notebook(title:"PDF",sources:[Source(title:"PDF",pages:exported)])
+    let hits = try await PassageIndex().search(book,query:"End of notebook",budget:4000,overview:false)
+    let best = try #require(hits.first)
+    #expect(best.text.split(whereSeparator: \.isWhitespace).joined(separator:" ").contains("End of notebook"))
+    #expect(hits == Retrieval.rank(book.selected.flatMap(Retrieval.passages),query:"End of notebook",budget:4000,overview:false))
 }
 
 @Test func fileImport() async throws {

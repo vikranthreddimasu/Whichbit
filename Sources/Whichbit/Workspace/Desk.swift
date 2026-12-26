@@ -3,7 +3,11 @@ import Observation
 
 @MainActor @Observable final class Desk {
     var book: Notebook
-    var others = [Notebook]()
+    var others = [NotebookSummary]()
+    var catalog: [NotebookSummary] { [NotebookSummary(book)] + others }
+    var catalogTask: Task<Void,Never>?
+    private var removed = Set<UUID>()
+    private(set) var opening: Task<Void,Never>?
     let engine: Engine
     let explorer: ModelExplorer
     private let preferences: UserDefaults?
@@ -54,13 +58,13 @@ import Observation
     var inspectorWidth: CGFloat?
     var large = false
     var readerQuery = ""
-    private struct NotebookDraft {
+    struct NotebookDraft {
         var text = ""
         var title = ""
         var address = ""
         var question = ""
     }
-    private var importDrafts: [UUID:NotebookDraft] = [:]
+    var importDrafts: [UUID:NotebookDraft] = [:]
     var importTitle = ""
     var importText = ""
     var address = ""
@@ -152,23 +156,33 @@ import Observation
     var studioNotes = false
     var retry: (() -> Void)?
     private var noticeTask: Task<Void,Never>?
-    private let library: Library
-    private let saves = DispatchQueue(label:"Whichbit.saves",qos:.utility)
-    private var revision = 0
+    let store: NotebookStore
     var savingError: String?
 
     init(library: Library = .shared, preferences: UserDefaults? = nil) {
         self.preferences = preferences
-        engine = Engine(preferences: preferences)
+        engine = Engine(preferences:preferences)
         explorer = ModelExplorer(preferences:preferences)
-        self.library = library
+        store = NotebookStore(library)
         do {
-            let (books,skipped) = try library.open()
-            let previous = preferences?.string(forKey:"notebook")
-            let first = books.first { $0.id.uuidString == previous } ?? books.first
+            let (first,ids,skipped) = try library.inventory(previous:preferences?.string(forKey:"notebook"))
             book = first ?? .sample
             question = book.chatDraft ?? ""
-            others = books.filter { $0.id != first?.id }
+            if !ids.isEmpty || FileManager.default.fileExists(atPath:library.folder.appending(path:".catalog-v1").path) {
+                catalogTask = Task { [weak self] in
+                    let result = await Task.detached(priority:.utility) {
+                        library.pruneCatalog(keeping:Set(ids))
+                        return ids.map { id in (id,try? library.summary(id)) }
+                    }.value
+                    guard let self else { return }
+                    var known = Set(self.others.map(\.id)).union(self.removed)
+                    known.insert(self.book.id)
+                    for (id,summary) in result where !known.contains(id) {
+                        if let summary { self.others.append(summary) }
+                        else { self.error = "Could not read " + library.url(id).lastPathComponent + ". File left in place." }
+                    }
+                }
+            }
             if !skipped.isEmpty { error = "Could not read \(skipped.joined(separator:", ")). Files were left in place." }
             // A pending setup survives quitting after the sample notebook was created.
             // Existing libraries without this preference are upgrades.
@@ -184,41 +198,78 @@ import Observation
             savingError = error.localizedDescription
         }
     }
-    func save() {
-        book.modified = Date()
-        revision += 1
-        let sequence = revision
-        book.chatDraft = question.isEmpty ? nil : question
-        let value = book
-        saves.async { [library, weak self] in
-            do {
-                try library.save(value)
-                Task { @MainActor [weak self] in
-                    if self?.revision == sequence { self?.savingError = nil }
-                }
-            } catch {
-                let detail = error.localizedDescription
-                Task { @MainActor [weak self] in self?.savingError = detail }
-            }
+    var currentRow: ChatRowID { ChatRowID(notebook:book.id,chat:book.chatID) }
+    var destination: ChatRowID?
+    var inactiveEdit: Task<Void,Never>?
+    var navigationBlocked: Bool { inactiveEdit != nil || (busy && destination == nil) }
+    var showingJob: Bool { destination == nil || destination == currentRow }
+    var recoveryPrompt: String?
+    var persistedDraft: String? {
+        if !question.isEmpty { return question }
+        return showingJob ? recoveryPrompt : nil
+    }
+    var promptTokens: Int?
+    var firstTokenMilliseconds: Int?
+    var requestID: UUID?
+    var visiblePending: String { showingJob ? pending : "" }
+    var visibleStreaming: String { showingJob ? streaming : "" }
+    func queue(_ value: Notebook, debounce: Bool = false) {
+        store.enqueue(value,debounce:debounce) { [weak self] in
+            guard let self else { return }
+            self.savingError = self.store.failures.values.first
         }
     }
-    // A context menu in another group must never switch the active notebook or
-    // dismiss a reader. Serialize with earlier saves before publishing the edit.
-    func updateOther(_ id: UUID, change: (inout Notebook) -> Void) {
-        guard !busy, let i = others.firstIndex(where:{ $0.id == id }) else { return }
-        var copy = others[i]
-        change(&copy)
-        copy.modified = Date()
-        do {
-            try saves.sync { try library.save(copy) }
-            others[i] = copy
-            importDrafts[id]?.question = copy.chatDraft ?? ""
-            fly = nil
-        } catch { fly = nil; self.error = error.localizedDescription }
+    func save(debounce: Bool = false) {
+        book.modified = Date()
+        book.chatDraft = persistedDraft
+        queue(book,debounce:debounce)
+    }
+
+    func updateOther(_ id: UUID, change: @escaping @Sendable (inout Notebook) -> Void) {
+        guard !busy, inactiveEdit == nil, others.contains(where:{ $0.id == id }) else { return }
+        fly = nil
+        inactiveEdit = Task { [self] in
+            defer { inactiveEdit = nil }
+            do {
+                let copy = try await Task.detached(priority:.userInitiated) { [store] in
+                    var value = try store.load(id)
+                    change(&value)
+                    value.modified = Date()
+                    return value
+                }.value
+                guard let i = others.firstIndex(where:{ $0.id == id }) else { return }
+                others[i] = NotebookSummary(copy)
+                importDrafts[id]?.question = copy.chatDraft ?? ""
+                queue(copy)
+            } catch { self.error = error.localizedDescription }
+        }
     }
     func flush() {
-        if !busy && (book.chatDraft ?? "") != question { save() }
-        saves.sync {}
+        if book.chatDraft != persistedDraft { save() }
+        store.flush()
+        savingError = store.failures.values.first
+    }
+    func switchTo(_ summary: NotebookSummary) {
+        guard !navigationBlocked else { return }
+        do { switchTo(summary.id == book.id ? book : try store.load(summary.id)) }
+        catch { self.error = error.localizedDescription }
+    }
+    /// UI entry point. Ignore superseded loads and reload if a generation
+    /// committed to the target while its file was being read.
+    func openNotebook(_ summary: NotebookSummary, then: @escaping @MainActor () -> Void = {}) {
+        opening?.cancel()
+        guard !navigationBlocked else { return }
+        guard summary.id != book.id else { switchTo(book); then(); return }
+        opening = Task { [weak self, store] in
+            do {
+                let value = try await Task.detached(priority:.userInitiated) { try store.load(summary.id) }.value
+                guard let self, !Task.isCancelled, !self.navigationBlocked,
+                      let latest = self.others.first(where:{ $0.id == summary.id }) else { return }
+                if latest.modified != summary.modified { self.openNotebook(latest,then:then); return }
+                self.switchTo(value)
+                then()
+            } catch { if !Task.isCancelled { self?.error = error.localizedDescription } }
+        }
     }
     func message(_ text: String) {
         noticeTask?.cancel()
@@ -229,7 +280,9 @@ import Observation
         }
     }
     func switchTo(_ next: Notebook, new: Bool = false) {
-        guard !busy else { return }
+        guard !navigationBlocked else { return }
+        opening?.cancel()
+        opening = nil
         fly = nil
         page = .notebook
         error = nil
@@ -241,15 +294,16 @@ import Observation
         drawer = nil
         sourceFilter = ""; savedFilter = ""; includedOnly = false
         jump = nil
-        if (book.chatDraft ?? "") != question { save() }
+        if book.chatDraft != persistedDraft { save() }
         importDrafts[book.id] = NotebookDraft(text:importText,title:importTitle,address:address,question:question)
         let saved = importDrafts[next.id] ?? NotebookDraft()
         importText = saved.text
         importTitle = saved.title
         address = saved.address
         others.removeAll { $0.id == next.id }
-        others.insert(book,at:0)
+        others.insert(NotebookSummary(book),at:0)
         book = next
+        fingerprints.removeAll()
         question = importDrafts[next.id]?.question ?? next.chatDraft ?? ""
         retry = nil
         studioNotes = false
@@ -257,14 +311,18 @@ import Observation
         if new { save() }
     }
     func deleteBook() {
-        guard !busy else { return }
+        guard !busy, !navigationBlocked else { return }
         flush()
         do {
-            try FileManager.default.trashItem(at:library.url(book.id),resultingItemURL:nil)
+            let next = try others.first.map { try store.load($0.id) }
+            try store.trash(book.id)
+            Task { await PassageIndex.shared.clear() }
+            removed.insert(book.id)
             let old = book.id
-            switchTo(others.first ?? Notebook(title:"Untitled notebook"),new:others.isEmpty)
+            switchTo(next ?? Notebook(title:"Untitled notebook"),new:next == nil)
             others.removeAll { $0.id == old }
             importDrafts[old] = nil
         } catch { self.error = error.localizedDescription }
     }
+    var fingerprints = [UUID:Int]()
 }

@@ -10,4 +10,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - run: scripts/check-release
       - run: scripts/swift test
+      - run: WHICHBIT_BENCHMARK=1 scripts/swift test -c release --filter architectureBenchmark

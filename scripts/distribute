@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+scripts/check-release
 version=$(plutil -extract CFBundleShortVersionString raw packaging/Info.plist)
 file="Whichbit-$version-arm64.dmg"
 test "$(uname -m)" = arm64
@@ -81,4 +82,5 @@ if [[ $# == 1 ]]; then
 fi
 mkdir -p "$out"
 (cd "$stage" && shasum -a 256 "$file" > "$file.sha256")
+scripts/check-release "$image"
 mv "$image" "$image.sha256" "$out/"

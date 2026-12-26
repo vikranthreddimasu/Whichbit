@@ -9,6 +9,8 @@ if [[ ! -x "$runtime/ollama" ]]; then
     echo "9398294c675959cbe0e01aa87682dc01efd36a38d307eaa7ce1ba4bae040ab3c  $runtime/runtime.tgz" | shasum -a 256 -c -
     tar -xzf "$runtime/runtime.tgz" -C "$runtime"
 fi
+# Also verify the executable when reusing a development runtime.
+echo "eb6748dab8cc8ce7500ab0be0b7004b0b57fe888d8733087650ab5c928d9efe5  $runtime/ollama" | shasum -a 256 -c -
 scripts/swift build -c "$mode"
 if [[ $# == 2 ]]; then
     app="$2"

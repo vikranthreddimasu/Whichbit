@@ -2,6 +2,16 @@
 
 Run `scripts/swift test` on macOS. The tests cover migration, draft isolation, chat order, pinning, search, source selection, citation navigation, settings, model selection, document handling and exports. Integration tests are opt-in.
 
+## Architecture regression checks
+
+Run the optimized synthetic benchmark separately for repeatable timings.
+
+```sh
+WHICHBIT_BENCHMARK=1 scripts/swift test -c release --filter architectureBenchmark
+```
+
+It reports build cost, lexical ranking, warm p95 across 30 queries, test process peak resident memory, opening and searching 32 notebooks, a pair of imports and storage growth with 50 cited turns and 50 Studio items. The timing excludes model inference. Compare like hardware and build settings. Timing results in CI are diagnostic. The parity suite checks retrieved text and order, including selected sources, renamed sources, mixed scripts, noisy text, oversize fallback and PDF extraction. Launch with `WHICHBIT_DISABLE_INDEX=1` for uncached retrieval without a data migration.
+
 ## Visual review
 
 ```sh
@@ -34,3 +44,23 @@ Gemma 4 12B and GPT-OSS 20B previously passed the live model test on a 24 GB M5 
 ## Distribution
 
 Run `scripts/distribute` and check the mounted image, signature, version, application link and SHA-256 file. Repeat the checks on the public download. See the [release guide](releasing.md).
+
+## Local implementation results
+
+The optimized benchmark on an Apple M5 Pro using the 1.8.2 codebase produced the following timings on fictional, repetitive English text. These are individual measurements unless a percentile is specified.
+
+| Measurement | Result |
+| --- | ---: |
+| Build index and rank the first question on 7.81 MB | 468.4 ms |
+| Reference ranking with passages already split | 414.7 ms |
+| Warm lexical p95 across 30 queries | 4.1 ms |
+| Test process peak RSS before and after cold indexing | 47.2 MB and 60.4 MB |
+| Load 32 full notebooks | 19.1 ms |
+| List files and load one notebook | 0.9 ms |
+| Search 31 inactive title summaries | 1.9 ms |
+| Scan 31 inactive notebooks for absent text, excluding debounce | 114.0 ms |
+| Read two text files sequentially and with two workers | 76.3 ms and 52.8 ms |
+
+The cold query includes splitting and building features. Indexing shifts work to first use. The memory figures are process high-water marks in the test runner. They are not a bound on total application memory. Library measurements exclude rendering and model startup. The import fixture did not exercise OCR. No installed model was available for live answer quality or first-token measurements.
+
+The 7.81 MB notebook grew to 8.94 MB with 50 repeated-evidence turns and 50 Studio outputs, and 8.99 MB with varied evidence. The test did not justify replacing v1 JSON or interning excerpts. Keep checking these costs with larger histories. The title-first search and bounded scans met the synthetic target without a second persistent copy of the source text.

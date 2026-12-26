@@ -54,7 +54,7 @@ import Testing
             desk.settingUp = false
             desk.isFullScreen = true
             desk.inspectorWidth = 410
-            desk.others = ["Coastal restoration", "Field methods", "Watershed survey", "Wildlife corridors"].map { Notebook(title:$0) }
+            desk.others = ["Coastal restoration", "Field methods", "Watershed survey", "Wildlife corridors"].map { Notebook(title:$0) }.map(NotebookSummary.init)
             desk.book.chatName = "Fog and soil moisture"
             func exchange(_ question:String,_ answer:String) -> Turn {
                 Turn(question:question,answer:answer,model:"gemma4:12b",evidence:refs)
@@ -97,7 +97,7 @@ import Testing
         try await capture("first-run",width:965,height:620)
         desk.settingUp = false
         desk.engine.models = [LocalModel(name:"gemma4:12b",size:8021618699)]
-        desk.others = [Notebook(title:"Coastal restoration"),Notebook(title:"Field methods"),Notebook(title:"Watershed study")]
+        desk.others = [Notebook(title:"Coastal restoration"),Notebook(title:"Field methods"),Notebook(title:"Watershed study")].map(NotebookSummary.init)
         let pinned = ConversationLog(turns:[turn],name:"Fog and rainfall",pinned:true)
         desk.book.history = [pinned,ConversationLog(turns:[turn],name:"Canopy observations")]
         try await capture("home",width:1270,height:865)
@@ -109,7 +109,7 @@ import Testing
         try await capture("selection",width:965,height:620)
         let small = desk.book
         let others = desk.others
-        desk.others += (1...32).map { Notebook(title:"Survey site " + String($0)) }
+        desk.others += (1...32).map { Notebook(title:"Survey site " + String($0)) }.map(NotebookSummary.init)
         desk.book.history = [pinned] + (1...100).map { ConversationLog(turns:[turn],name:"Field observations in the eastern plot, week " + String($0)) }
         desk.book.sources += (1...1000).map { Source(title:"Weather station " + String($0),kind:"CSV",pages:[],selected:$0.isMultiple(of:3)) }
         desk.sourceFilter = "station 1"

@@ -1,6 +1,7 @@
 import AppKit
 import PDFKit
 import Vision
+import Synchronization
 
 enum Importer {
     static let extensions = ["txt","md","markdown","csv","tsv","json","rtf","docx","pdf","html","htm","jpg","jpeg","png","heic","tiff","vtt","srt"]
@@ -17,7 +18,14 @@ enum Importer {
         guard valid.reduce(0, { $0 + $1.text.utf8.count }) <= 4_000_000 else { throw Problem("Over 4 MB of extracted text. Split the document into smaller files.") }
         return Source(title: title.trimmed.limited(160), kind: kind, origin: origin, pages: valid)
     }
+    private static let vision = Mutex(())
     static func ocr(_ image: CGImage) throws -> String {
+        try vision.withLock { _ in
+            try Task.checkCancellation()
+            return try recognize(image)
+        }
+    }
+    private static func recognize(_ image: CGImage) throws -> String {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
@@ -27,6 +35,7 @@ enum Importer {
     static func pdf(_ data: Data) throws -> [Page] {
         guard let doc = PDFDocument(data: data), !doc.isLocked else { throw Problem("This PDF is protected or unreadable. Import an unlocked copy.") }
         var pages = [Page]()
+        var extracted = 0
         for i in 0..<doc.pageCount {
             try Task.checkCancellation()
             guard let page = doc.page(at: i) else { continue }
@@ -38,6 +47,8 @@ enum Importer {
                 }
                 return clean(text)
             }
+            extracted += text.utf8.count
+            guard extracted <= 4_000_000 else { throw Problem("Over 4 MB of extracted text. Split the document into smaller files.") }
             pages.append(Page(label: "Page \(i+1)", text: text))
         }
         return pages
@@ -71,6 +82,20 @@ enum Importer {
         return try xml.nodes(forXPath: "//*[local-name()='p']").compactMap(\.stringValue).joined(separator:"\n")
     }
 
+    static func batch(_ urls: [URL]) async -> [Result<Source,Problem>] {
+        await withTaskGroup(of:(Int,Result<Source,Problem>).self) { group in
+            for (i,url) in urls.enumerated() {
+                group.addTask {
+                    do { try Task.checkCancellation(); return (i,.success(try await file(url))) }
+                    catch { return (i,.failure(Problem(error.localizedDescription))) }
+                }
+            }
+            var results = [(Int,Result<Source,Problem>)]()
+            for await pair in group { results.append(pair) }
+            return results.sorted { $0.0 < $1.0 }.map(\.1)
+        }
+    }
+
     @concurrent static func file(_ url: URL) async throws -> Source {
         let suffix = url.pathExtension.lowercased()
         guard extensions.contains(suffix) else { throw Problem("This file type is unsupported. Export it as PDF or text.") }
@@ -99,21 +124,77 @@ enum Importer {
     }
     static func web(_ input: String) async throws -> Source {
         guard let url = URL(string: input.trimmed), url.scheme == "https", url.host != nil, url.user == nil, url.password == nil else { throw Problem("Enter an HTTPS page address.") }
-        let session = URLSession(configuration:.ephemeral)
-        defer { session.finishTasksAndInvalidate() }
-        let (bytes, response) = try await session.bytes(for: URLRequest(url:url,timeoutInterval:30))
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), response.url?.scheme == "https" else { throw Problem("This page is unavailable. Try pasting the text.") }
-        guard response.expectedContentLength <= byteLimit else { throw Problem("Download exceeds 64 MB.") }
-        var data = Data()
-        for try await byte in bytes {
-            data.append(byte)
-            guard data.count <= byteLimit else { throw Problem("Download exceeds 64 MB.") }
-        }
+        let (data,response) = try await WebDownload().fetch(url)
+        try Task.checkCancellation()
         if response.mimeType == "application/pdf" { return try make(url.lastPathComponent,"PDF",pdf(data),origin:input) }
         let fallback = url.host ?? input
         if response.mimeType == "text/plain" { return try make(fallback,"Web",[Page(label:fallback,text:String(decoding:data,as:UTF8.self))],origin:input) }
         guard response.mimeType == "text/html" else { throw Problem("Use a public HTML page, text file or PDF link.") }
         let (title, text) = try html(data)
         return try make(title?.trimmed.isEmpty == false ? title! : fallback, "Web", [Page(label:fallback,text:text)],origin:input)
+    }
+}
+
+/// URLSession delivers chunks on its serial delegate queue. Cap decoded bytes
+/// even when the response has no Content-Length or uses compression.
+private final class WebDownload: NSObject, URLSessionDataDelegate {
+    private struct State {
+        var data = Data()
+        var completion: CheckedContinuation<(Data,URLResponse),Error>?
+        var failure: Problem?
+    }
+    private let state = Mutex(State())
+
+    func fetch(_ url: URL) async throws -> (Data,URLResponse) {
+        let session = URLSession(configuration:.ephemeral,delegate:self,delegateQueue:nil)
+        defer { session.invalidateAndCancel() }
+        let task = session.dataTask(with:URLRequest(url:url,timeoutInterval:30))
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                state.withLock { $0.completion = continuation }
+                task.resume()
+                if Task.isCancelled { task.cancel() }
+            }
+        } onCancel: {
+            // A cancellation before continuation installation is picked up
+            // immediately after resume. Never cancel an unregistered task.
+            if self.state.withLock({ $0.completion != nil }) { task.cancel() }
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        let url = request.url
+        completionHandler(url?.scheme == "https" && url?.user == nil && url?.password == nil ? request : nil)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), response.url?.scheme == "https", response.expectedContentLength <= Importer.byteLimit else {
+            state.withLock { $0.failure = Problem(response.expectedContentLength > Importer.byteLimit ? "Download exceeds 64 MB." : "This page is unavailable. Try pasting the text.") }
+            completionHandler(.cancel)
+            return
+        }
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        let exceeded = state.withLock { value in
+            if value.data.count + data.count > Importer.byteLimit {
+                value.failure = Problem("Download exceeds 64 MB.")
+                return true
+            }
+            value.data.append(data)
+            return false
+        }
+        if exceeded { dataTask.cancel() }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        state.withLock { value in
+            if let problem = value.failure { value.completion?.resume(throwing:problem) }
+            else if let error { value.completion?.resume(throwing:error) }
+            else if let response = task.response { value.completion?.resume(returning:(value.data,response)) }
+            else { value.completion?.resume(throwing:Problem("No response from this page.")) }
+            value.completion = nil
+        }
     }
 }

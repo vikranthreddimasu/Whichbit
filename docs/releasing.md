@@ -2,6 +2,8 @@
 
 The public build is ad hoc signed and unnotarized. Run these commands from the repository root on Apple silicon with Xcode, Python 3 and uv installed. Update the version and build in `packaging/Info.plist`, then update the README, changelog and website links. Run the [test suite](testing.md) and refresh [desktop captures](../website/README.md). Use `scripts/distribute` to build the disk image and checksum.
 
+Run `scripts/check-release` to compare the app version, download links and release notes. Pass a local DMG path to check its filename and SHA-256 sidecar. When upgrading Ollama, update both the archive and extracted executable checksums in `scripts/package` after verifying the release.
+
 Push the reviewed commit and check CI. Publish the version tag against that commit with the DMG and its matching .sha256 file. Download both from the public URLs, compare to the build, run `shasum -a 256 -c` with the checksum filename and `hdiutil verify` with the DMG filename. Mount read-only and check the app version, architecture, signature and Applications link. Deploy the website and check its links and images.
 
 ## Optional Developer ID distribution

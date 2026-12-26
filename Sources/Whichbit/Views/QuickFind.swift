@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct QuickFind: View {
+    private struct SearchKey: Equatable { let query: String; let count: Int }
     let desk: Desk
     @State private var query = ""
     @State private var index = 0
@@ -9,7 +10,7 @@ struct QuickFind: View {
     @State private var searching = true
 
     private func available(_ hit: LibraryHit) -> Bool {
-        if !desk.busy { return true }
+        if !desk.navigationBlocked { return true }
         if case .chat = hit.id.target { return false }
         return hit.id.book == desk.book.id
     }
@@ -26,25 +27,51 @@ struct QuickFind: View {
     private func update() async {
         searching = true
         let text = query
-        if !text.isEmpty { try? await Task.sleep(for:.milliseconds(100)) }
-        guard !Task.isCancelled else { return }
         var active = desk.book
         active.chatDraft = desk.question.isEmpty ? nil : desk.question
-        let books = [active] + desk.others
-        let worker = Task.detached(priority:.userInitiated) { LibraryHit.search(text,in:books) }
-        let results = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
-        guard !Task.isCancelled, text == query else { return }
-        matches = results
-        index = results.firstIndex(where:available) ?? 0
-        searching = false
+        let catalog = [NotebookSummary(active)] + desk.others
+        matches = LibraryHit.titles(text,in:catalog)
+        index = matches.firstIndex(where:available) ?? 0
+        searching = matches.isEmpty && !text.trimmed.isEmpty
+        guard !text.trimmed.isEmpty else { return }
+        defer { if !Task.isCancelled { searching = false } }
+        try? await Task.sleep(for:.milliseconds(75))
+        guard !Task.isCancelled else { return }
+        var ids = Set(matches.map(\.id))
+        let store = desk.store
+        for summary in catalog {
+            let loaded = active.id == summary.id ? active : nil
+            let worker = Task.detached(priority:.userInitiated) {
+                let book = try loaded ?? store.load(summary.id)
+                return LibraryHit.search(text,in:[book])
+            }
+            do {
+                let results = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+                guard !Task.isCancelled, text == query else { return }
+                for start in stride(from:0,to:results.count,by:100) {
+                    let batch = results[start..<min(start+100,results.count)].filter { ids.insert($0.id).inserted }
+                    matches.append(contentsOf:batch)
+                    if !matches.isEmpty { searching = false }
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                }
+            } catch {
+                if !Task.isCancelled { desk.error = "Could not search " + summary.title + ". " + error.localizedDescription }
+            }
+        }
     }
 
     func open(_ hit: LibraryHit) {
         guard !searching && available(hit) else { return }
         if hit.id.book != desk.book.id {
-            guard !desk.busy, let target = desk.others.first(where:{ $0.id == hit.id.book }) else { return }
-            desk.switchTo(target)
+            guard !desk.navigationBlocked, let target = desk.others.first(where:{ $0.id == hit.id.book }) else { return }
+            desk.openNotebook(target) { reveal(hit) }
+            return
         }
+        reveal(hit)
+    }
+    private func reveal(_ hit: LibraryHit) {
+        guard hit.id.book == desk.book.id else { return }
         desk.fly = nil
         desk.large = false
         switch hit.id.target {
@@ -86,10 +113,10 @@ struct QuickFind: View {
             }
             Rule()
             HStack {
-                Text(desk.busy ? "Finish the current task to switch chats" : "All notebooks").lineLimit(1)
+                Text(desk.navigationBlocked ? "Finish the current task to switch chats" : "All notebooks").lineLimit(1)
                 Spacer()
                 Text("↑ ↓  Navigate     ↵  Open")
             }.muted().padding(.horizontal,16).frame(height:38)
-        }.frame(width:568).task { await Task.yield(); focus = true }.task(id:query) { await update() }
+        }.frame(width:568).task { await Task.yield(); focus = true }.task(id:SearchKey(query:query,count:desk.others.count)) { await update() }
     }
 }

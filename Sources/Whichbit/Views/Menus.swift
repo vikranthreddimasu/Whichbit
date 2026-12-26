@@ -211,8 +211,8 @@ struct FlyContent: View {
             MenuLine(icon:"trash",name:"Move to Trash",danger:true) { removing = .book }.disabled(desk.busy)
         case .books:
             MenuTitle("Notebooks")
-            ForEach(([desk.book]+desk.others).prefix(7)) { book in
-                MenuLine(icon:"book.closed",name:book.title,checked:book.id == desk.book.id,identifier:book.id.uuidString) { desk.switchTo(book) }
+            ForEach(desk.catalog.prefix(7)) { book in
+                MenuLine(icon:"book.closed",name:book.title,checked:book.id == desk.book.id,identifier:book.id.uuidString) { desk.openNotebook(book) }
             }
             rule
             MenuLine(icon:"plus",name:"New notebook",detail:"⌘N") { desk.fly = .create }

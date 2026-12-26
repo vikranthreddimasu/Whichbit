@@ -3,7 +3,7 @@ import SwiftUI
 struct LibraryPage: View {
     let desk: Desk
     @State private var query = ""
-    var results: [Notebook] { ([desk.book]+desk.others).filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) } }
+    var results: [NotebookSummary] { desk.catalog.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) } }
     var body: some View {
         VStack(spacing:0) {
             HStack {
@@ -25,12 +25,12 @@ struct LibraryPage: View {
                     else {
                         LazyVStack(spacing:2) {
                             ForEach(results) { book in
-                                Button { desk.switchTo(book) } label: {
+                                Button { desk.openNotebook(book) } label: {
                                     HStack(spacing:14) {
                                         Image(systemName:book.pinned == true ? "pin.fill":"folder").font(.system(size:17)).foregroundStyle(Color.muted).frame(width:26)
                                         VStack(alignment:.leading,spacing:5) {
                                             Text(book.title).font(.heading).lineLimit(1)
-                                            let count = (book.history?.count ?? 0) + (book.currentChat.isBlank ? 0 : 1)
+                                            let count = book.chats.filter { !$0.blank }.count
                                             Text("\(count) " + (count == 1 ? "chat":"chats") + " · \(book.sources.count) " + (book.sources.count == 1 ? "source":"sources") + " · \(book.outputs.count) saved").muted()
                                         }
                                         Spacer()

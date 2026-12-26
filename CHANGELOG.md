@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.9.0](https://github.com/vikranthreddimasu/Whichbit/releases/tag/v1.9.0)
+
+- Open the active notebook first while the library loads in the background. Search shows title matches as it scans notebook contents.
+- Reuse indexed passages for follow-up questions and reserve room for the answer when choosing excerpts.
+- Switch chats during generation. Answers return to the original conversation without replacing a new draft.
+- Queue saves in order and keep pending edits available if a write fails.
+
+Existing version 1 notebooks, preferences and local models stay in place.
+
 ## [1.8.2](https://github.com/vikranthreddimasu/Whichbit/releases/tag/v1.8.2)
 
 - Keep the last open notebook, selected model and context size in the same preference store.

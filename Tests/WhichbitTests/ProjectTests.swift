@@ -127,7 +127,7 @@ import Testing
     #expect(desk.book.selected.count == all)
 }
 
-@Test @MainActor func inactiveChatMenuKeepsWorkspace() throws {
+@Test @MainActor func inactiveChatMenuKeepsWorkspace() async throws {
     let fixture = TestWorkspace()
     defer { fixture.close() }
     let desk = fixture.desk
@@ -143,11 +143,14 @@ import Testing
     desk.show(.source(reader))
     let target = ChatRowID(notebook:other.id,chat:past.id)
     desk.editChat(target,name:"Survey",pin:true)
+    await desk.inactiveEdit?.value
     #expect(desk.chat(at:target)?.title == "Survey")
     #expect(desk.chat(at:target)?.pinned == true)
     desk.deleteChat(ChatRowID(notebook:other.id,chat:other.chatID))
+    await desk.inactiveEdit?.value
     #expect(desk.book.id == original && desk.question == "Unsent")
     #expect(desk.panel?.id == reader.uuidString)
+    desk.flush()
     let saved = try Notebook.decode(Data(contentsOf:fixture.library.url(other.id)))
     #expect(saved.chatDraft == "Keep these notes" && saved.chatID == past.id)
     desk.switchTo(try #require(desk.others.first))
@@ -170,7 +173,7 @@ import Testing
     }
 }
 
-@Test @MainActor func workspacePreferencesAreIsolated() throws {
+@Test @MainActor func workspacePreferencesAreIsolated() async throws {
     let suite = UUID().uuidString
     let first = try #require(UserDefaults(suiteName: suite))
     let second = try #require(UserDefaults(suiteName: suite + ".other"))
@@ -191,6 +194,7 @@ import Testing
     let other = Desk(library: fixture.library, preferences: second)
     #expect(other.engine.model.isEmpty)
     #expect(other.engine.context == 8192)
+    await other.catalogTask?.value
     other.switchTo(try #require(other.others.first { $0.id == sampleID }))
     other.engine.model = "gpt-oss:20b"
     other.flush()

@@ -19,7 +19,7 @@ struct Conversation: View {
     @AppStorage("readingSize") private var readingSize = "Default"
     @AppStorage("showSuggestions") private var showSuggestions = true
     var book: Notebook { desk.book }
-    var empty: Bool { book.turns.isEmpty && desk.pending.isEmpty }
+    var empty: Bool { book.turns.isEmpty && desk.visiblePending.isEmpty }
     var body: some View {
         VStack(spacing:0) {
             if empty { welcome }
@@ -78,7 +78,7 @@ struct Conversation: View {
         if desk.busy && !(desk.activeFormat != nil && desk.panel?.id == desk.activeFormat?.rawValue) {
             HStack {
                 ProgressView().controlSize(.small).tint(Color.muted)
-                Text(desk.activity).lineLimit(1).foregroundStyle(Color.muted)
+                Text(desk.showingJob ? desk.activity : "Working in another chat…").lineLimit(1).foregroundStyle(Color.muted)
                 Spacer()
                 Text("⌘. to stop").muted().fixedSize()
             }.padding(.horizontal,ChatLayout.textInset).chatColumn().padding(.vertical,10)
@@ -92,20 +92,20 @@ struct Conversation: View {
                         bubble(turn.question).id(turn.id)
                         Answer(desk:desk,turn:turn)
                     }
-                    if !desk.pending.isEmpty {
-                        bubble(desk.pending)
-                        if !desk.streaming.isEmpty { Text(desk.streaming).font(.reading(readingSize)).lineSpacing(5).textSelection(.enabled) }
+                    if !desk.visiblePending.isEmpty {
+                        bubble(desk.visiblePending)
+                        if !desk.visibleStreaming.isEmpty { Text(desk.visibleStreaming).font(.reading(readingSize)).lineSpacing(5).textSelection(.enabled) }
                     }
                     Color.clear.frame(height:1).id("end")
                 }.padding(.top,22).padding(.horizontal,ChatLayout.textInset).chatColumn().frame(maxWidth:.infinity)
             }
             .onChange(of:desk.jump,initial:true) { _,id in
                 if let id { proxy.scrollTo(id,anchor:.top) }
-                else if desk.jump == nil && !book.turns.isEmpty && desk.pending.isEmpty { proxy.scrollTo("end",anchor:.bottom) }
+                else if desk.jump == nil && !book.turns.isEmpty && desk.visiblePending.isEmpty { proxy.scrollTo("end",anchor:.bottom) }
             }
-            .onChange(of:desk.streaming) { _,_ in proxy.scrollTo("end",anchor:.bottom) }
+            .onChange(of:desk.visibleStreaming) { _,_ in proxy.scrollTo("end",anchor:.bottom) }
             .onChange(of:book.turns.last?.id) { _,_ in proxy.scrollTo("end",anchor:.bottom) }
-            .onChange(of:desk.pending) { _,_ in proxy.scrollTo("end",anchor:.bottom) }
+            .onChange(of:desk.visiblePending) { _,_ in proxy.scrollTo("end",anchor:.bottom) }
         }
     }
     func bubble(_ text: String) -> some View {

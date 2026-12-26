@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct WhichbitApp: App {
+    @NSApplicationDelegateAdaptor(QuitDelegate.self) private var delegate
     @State private var desk = Desk(preferences:.standard)
     @AppStorage("appearance") private var appearance = "System"
     var body: some Scene {
@@ -9,7 +10,7 @@ struct WhichbitApp: App {
             Root(desk:desk)
                 .windowToolbarFullScreenVisibility(.onHover)
                 .preferredColorScheme(appearance == "System" ? nil : appearance == "Light" ? .light : .dark)
-                .task { await desk.engine.refresh() }
+                .task { delegate.desk = desk; await desk.engine.refresh() }
                 .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)) { _ in
                     desk.flush()
                     if desk.engine.process?.isRunning == true { desk.engine.process?.terminate() }
@@ -20,11 +21,11 @@ struct WhichbitApp: App {
                     Group {
                         Button("New Notebook…") { desk.fly = .create }.keyboardShortcut("n")
                         Button("Open Library") { desk.openLibrary() }.keyboardShortcut("o")
-                        Button("Restore Notebook…") { desk.restore() }.keyboardShortcut("o",modifiers:[.command,.shift])
+                        Button("Restore Notebook…") { desk.restore() }.keyboardShortcut("o",modifiers:[.command,.shift]).disabled(desk.busy)
                         Divider()
-                        Button("Add Sources…") { desk.page = .notebook; desk.fly = .add }.keyboardShortcut("i")
+                        Button("Add Sources…") { desk.page = .notebook; desk.fly = .add }.keyboardShortcut("i").disabled(desk.busy)
                         Button("Export Notebook…") { desk.backup() }.keyboardShortcut("e",modifiers:[.command,.shift])
-                    }.disabled(desk.busy || desk.settingUp)
+                    }.disabled(desk.navigationBlocked || desk.settingUp)
                     Button("Search All Notebooks") { desk.page = .notebook; desk.fly = .search }.keyboardShortcut("k").disabled(desk.settingUp)
                     Button("New Note") { desk.show(.note(nil)) }.keyboardShortcut("n",modifiers:[.command,.shift]).disabled(desk.settingUp)
                 }
@@ -46,7 +47,7 @@ struct WhichbitApp: App {
                     }.keyboardShortcut("1").disabled(desk.settingUp || desk.page != .notebook)
                     Button("Toggle Sources") { desk.toggleDrawer(.sources) }.keyboardShortcut("3").disabled(desk.settingUp)
                     Button("Toggle Studio") { desk.toggleDrawer(.studio) }.keyboardShortcut("2").disabled(desk.settingUp)
-                    Button("New Chat") { desk.startChat() }.keyboardShortcut("t").disabled(desk.busy || desk.settingUp)
+                    Button("New Chat") { desk.startChat() }.keyboardShortcut("t").disabled(desk.navigationBlocked || desk.settingUp)
                     Divider()
                     Group {
                         Button("Previous Chat") { desk.moveChat(-1) }.keyboardShortcut("[",modifiers:[.command,.shift])
@@ -55,14 +56,43 @@ struct WhichbitApp: App {
                             .disabled(desk.book.history?.isEmpty != false)
                         Button(desk.book.chatPinned == true ? "Unpin Chat":"Pin Chat") {
                             desk.editChat(desk.book.chatID,pin:desk.book.chatPinned != true)
-                        }.keyboardShortcut("p",modifiers:[.command,.option])
+                        }.keyboardShortcut("p",modifiers:[.command,.option]).disabled(desk.busy)
                         Button("Rename Chat…") {
                             desk.fly = .renameChat(ChatRowID(notebook:desk.book.id,chat:desk.book.chatID))
-                        }.keyboardShortcut("r",modifiers:[.command,.option])
-                    }.disabled(desk.busy || desk.settingUp || desk.fly != nil || desk.page != .notebook || desk.renamingTitle)
+                        }.keyboardShortcut("r",modifiers:[.command,.option]).disabled(desk.busy)
+                    }.disabled(desk.navigationBlocked || desk.settingUp || desk.fly != nil || desk.page != .notebook || desk.renamingTitle)
                     Divider()
                     Button("Stop") { desk.job?.cancel() }.keyboardShortcut(".").disabled(!desk.busy)
                 }
             }
+    }
+}
+
+@MainActor final class QuitDelegate: NSObject, NSApplicationDelegate {
+    weak var desk: Desk?
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let desk else { return .terminateNow }
+        if let edit = desk.inactiveEdit {
+            Task {
+                await edit.value
+                sender.reply(toApplicationShouldTerminate:finish(desk) == .terminateNow)
+            }
+            return .terminateLater
+        }
+        return finish(desk)
+    }
+
+    private func finish(_ desk: Desk) -> NSApplication.TerminateReply {
+        desk.flush()
+        if let failure = desk.savingError {
+            let alert = NSAlert()
+            alert.messageText = "Changes couldn’t be saved"
+            alert.informativeText = failure
+            alert.addButton(withTitle:"Keep Working")
+            alert.addButton(withTitle:"Quit Without Saving")
+            if alert.runModal() != .alertSecondButtonReturn { return .terminateCancel }
+        }
+        desk.job?.cancel()
+        return .terminateNow
     }
 }

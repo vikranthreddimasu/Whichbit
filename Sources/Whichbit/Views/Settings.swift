@@ -151,7 +151,7 @@ struct SettingsPage: View {
                     Action("Customize","slider.horizontal.3") { select(.chat) }
                 }
                 SettingRow(title:"Library",detail:"\(desk.others.count+1) " + (desk.others.isEmpty ? "notebook":"notebooks") + " on this Mac") {
-                    Action("Open library","books.vertical") { desk.openLibrary() }.disabled(desk.busy)
+                    Action("Open library","books.vertical") { desk.openLibrary() }.disabled(desk.navigationBlocked)
                 }
             }
         }

@@ -160,14 +160,14 @@ struct Root: View {
                 IconButton("sidebar.left","Show sidebar  ⌘1") {
                     if canToggle { desk.showSidebar = true } else { desk.revealSidebar() }
                 }
-                IconButton("square.and.pencil","New chat  ⌘T") { desk.startChat() }.disabled(desk.busy)
+                IconButton("square.and.pencil","New chat  ⌘T") { desk.startChat() }.disabled(desk.navigationBlocked)
             }
             Button { desk.openFly(.books) } label: {
                 HStack(spacing:6) {
                     Text(desk.book.title).lineLimit(1).truncationMode(.middle).font(.heading)
                     Image(systemName:"chevron.down").font(.system(size:10,weight:.medium)).foregroundStyle(Color.muted)
                 }.padding(.horizontal,7).frame(height:30)
-            }.buttonStyle(HoverStyle()).trigger(.books).disabled(desk.busy).help("Switch notebooks")
+            }.buttonStyle(HoverStyle()).trigger(.books).disabled(desk.navigationBlocked).help("Switch notebooks")
             IconButton("ellipsis","Notebook actions") { desk.openFly(.actions) }.trigger(.actions)
             Spacer(minLength:0)
             ViewThatFits(in:.horizontal) {
@@ -202,7 +202,7 @@ struct Root: View {
                     ScrollView { Text(error).muted().lineSpacing(3).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading) }
                         .frame(maxHeight:88).fixedSize(horizontal:false,vertical:true)
                     if desk.savingError != nil {
-                        HStack { Action("Retry") { desk.save() }; Action("Export a copy") { desk.backup() } }
+                        HStack { Action("Retry") { desk.flush() }; Action("Export a copy") { desk.backup(failed:true) } }
                     } else if let retry = desk.retry { Action("Try again") { desk.error = nil; retry() } }
                 }
                 if desk.savingError == nil { IconButton("xmark","Dismiss") { desk.error = nil; desk.retry = nil } }

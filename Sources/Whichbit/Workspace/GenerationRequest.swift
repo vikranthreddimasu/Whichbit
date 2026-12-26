@@ -1,0 +1,54 @@
+import Foundation
+
+/// A request keeps its original evidence and destination while the user navigates.
+struct GenerationRequest: Sendable {
+    let id = UUID()
+    let row: ChatRowID
+    let snapshot: Notebook
+    let format: Format?
+    let prompt: String
+    let limit: Int
+    let model: String
+    let context: Int
+    let style: ChatStyle
+    let api: Ollama
+    var overview: Bool { format != nil || prompt.lowercased().contains("summar") }
+
+    func prepare() async throws -> ContextPlan {
+        var query = prompt
+        if format == nil && style.followUps && prompt.terms.count < 5 {
+            query += " " + (snapshot.turns.last?.question ?? "")
+        }
+        let ranked = try await Retrieval.retrieve(snapshot,query:query,overview:overview,context:context)
+        return try ContextPlan(format:format,focus:prompt,evidence:ranked,history:snapshot.turns,context:context,limit:limit,style:style)
+    }
+
+    func apply(_ result: String, evidence: [Evidence], to book: inout Notebook, recovery: String?) throws -> Output? {
+        guard book.id == row.notebook, book.chatID == row.chat || book.history?.contains(where:{ $0.id == row.chat }) == true else {
+            throw Problem("The original conversation is no longer available.")
+        }
+        let current = Dictionary(uniqueKeysWithValues:book.sources.map { ($0.id,$0) })
+        for original in snapshot.selected {
+            guard let source = current[original.id], source.revision == original.revision || source.pages == original.pages else {
+                throw Problem("The source changed while answering. Ask again with the current sources.")
+            }
+        }
+        if let format {
+            let draft = try Ollama.Draft.parse(result,format:format,count:evidence.count,limit:limit,evidence:evidence)
+            let output = Output(title:draft.title,format:format,prompt:prompt,model:model,items:draft.items,evidence:evidence)
+            book.outputs.insert(output,at:0)
+            return output
+        }
+        let turn = Turn(question:prompt,answer:result,model:model,evidence:evidence)
+        if book.chatID == row.chat {
+            book.chatDate = Date()
+            book.turns.append(turn)
+            if book.chatDraft == recovery { book.chatDraft = nil }
+        } else if let i = book.history?.firstIndex(where:{ $0.id == row.chat }) {
+            book.history?[i].turns.append(turn)
+            book.history?[i].date = Date()
+            if book.history?[i].draft == recovery { book.history?[i].draft = nil }
+        }
+        return nil
+    }
+}

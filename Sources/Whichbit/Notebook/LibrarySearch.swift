@@ -10,6 +10,27 @@ struct LibraryHit: Identifiable, Sendable {
     let icon: String
     let kind: String
 
+    static func titles(_ query: String, in catalog: [NotebookSummary]) -> [Self] {
+        let value = query.trimmed
+        var hits = [Self]()
+        for book in catalog {
+            func append(_ target: Target, _ title: String, _ icon: String, _ label: String? = nil) {
+                if value.isEmpty || title.localizedCaseInsensitiveContains(value) {
+                    hits.append(Self(id:ID(book:book.id,target:target),title:title.limited(120),icon:icon,kind:label ?? book.title.limited(21)))
+                }
+            }
+            append(.notebook,book.title,"folder","Notebook")
+            for chat in book.chats where !chat.blank {
+                append(.chat(chat.id,value.isEmpty ? nil : chat.firstTurn),chat.title,"bubble.left")
+            }
+            if !value.isEmpty {
+                for source in book.sources { append(.source(source.id,""),source.title,source.icon) }
+                for output in book.outputs { append(.output(output.id),output.title,output.icon) }
+            }
+        }
+        return hits
+    }
+
     static func search(_ query: String, in books: [Notebook]) -> [Self] {
         let value = query.trimmed
         func matches(_ text: String) -> Bool { text.localizedCaseInsensitiveContains(value) }
