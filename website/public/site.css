@@ -31,7 +31,7 @@ button{color:inherit;font:inherit;letter-spacing:inherit;cursor:pointer;backgrou
 button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #347bde;outline-offset:4px}
 #tour{scroll-margin-top:16px}
 .stage{position:relative;background:#e5e9ef url(/grove.webp) center/100% 100% no-repeat;border-radius:20px;display:grid;place-items:center;padding:5.6% 0;overflow:hidden}
-.window{position:relative;width:76%;aspect-ratio:1.6;border-radius:13px;overflow:hidden;cursor:zoom-in;background:#111;box-shadow:0 25px 50px -7px #09122252,0 8px 12px #10172626,0 0 0 1px #1118}
+.window{position:relative;width:86%;aspect-ratio:16/9;border-radius:13px;overflow:hidden;cursor:zoom-in;background:#111;box-shadow:0 25px 50px -7px #09122252,0 8px 12px #10172626,0 0 0 1px #1118}
 .window:after{content:"";position:absolute;inset:0;border:1px solid #ffffff29;border-radius:inherit}
 .window img{display:block;width:100%;height:100%;object-fit:contain}
 .expand,dialog button{width:36px;height:36px;display:grid;place-items:center;border-radius:50%;color:white;background:#1117;backdrop-filter:blur(16px)}
@@ -48,7 +48,7 @@ dialog{padding:0;border:none;background:transparent;max-width:96vw;max-height:96
 dialog::backdrop{background:#0c0f14ee}
 dialog button{font-size:24px;line-height:1;background:#323439;margin:0 2px 14px auto}
 .pan{overflow:auto;border-radius:12px;max-width:96vw;max-height:82dvh}
-.pan img{display:block;width:min(94vw,133dvh,1500px)}
+.pan img{display:block;height:auto;width:min(96vw,145dvh,1920px);min-width:1280px}
 html:has(dialog[open]){overflow:hidden}
 .split{grid-template-columns:42fr 54fr;border-top:1px solid var(--rule);padding:clamp(54px,7vw,105px) 0}
 #workflow{margin-top:clamp(42px,5vw,82px)}
@@ -101,7 +101,7 @@ h1{font-size:9.9vw;line-height:1.07;letter-spacing:-.038em}
 .tabs button{font-size:13px;padding:8px 9px}
 .tourbar{padding:17px 0 0}
 #caption{min-height:3.1em;max-width:320px}
-.pan img{width:900px}
+.pan img{width:1440px}
 .split{grid-template-columns:1fr;gap:26px;padding:44px 0}
 .split h2+p{margin:14px 0 6px}
 li{padding-left:34px}

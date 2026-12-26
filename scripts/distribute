@@ -4,17 +4,81 @@ cd "$(dirname "$0")/.."
 version=$(plutil -extract CFBundleShortVersionString raw scripts/Info.plist)
 file="Whichbit-$version-arm64.dmg"
 test "$(uname -m)" = arm64
-scripts/package release
+out=${WHICHBIT_LOCAL_OUTPUT:-dist}
+profile=${WHICHBIT_NOTARY_PROFILE:-Whichbit}
+identity=${WHICHBIT_SIGN_IDENTITY:-}
+if [[ $# == 1 && $1 == --notarize ]]; then
+    out=dist/notarized
+    if [[ ! $identity =~ ^[A-F0-9]{40}$ ]] || ! security find-identity -v -p codesigning | awk -v id="$identity" '
+        $2 == id && /"Developer ID Application: / { found=1 }
+        END { exit !found }'; then
+        echo "Set WHICHBIT_SIGN_IDENTITY to a valid Developer ID Application identity hash from security find-identity -v -p codesigning." >&2
+        exit 1
+    fi
+    xcrun notarytool history --keychain-profile "$profile" --output-format json >/dev/null
+elif [[ $# != 0 ]]; then
+    echo "Usage: scripts/distribute [--notarize]" >&2
+    exit 2
+fi
+
 export UV_CACHE_DIR="$PWD/.local/uv"
 stage=$(mktemp -d)
-ditto --norsrc --noextattr dist/release/Whichbit.app "$stage/Whichbit.app"
-codesign --verify --strict --verbose=2 "$stage/Whichbit.app"
-uvx --from dmgbuild==2.0.0 dmgbuild -D app="$stage/Whichbit.app" -s scripts/dmg.py Whichbit "$stage/$file"
-mkdir "$stage/volume"
-hdiutil attach -readonly -nobrowse -mountpoint "$stage/volume" "$stage/$file"
-trap 'hdiutil detach "$stage/volume"' EXIT
-codesign --verify --strict --verbose=2 "$stage/volume/Whichbit.app"
-test "$(readlink "$stage/volume/Applications")" = /Applications
-mv "$stage/$file" "dist/$file"
-hdiutil verify "dist/$file"
-(cd dist && shasum -a 256 "$file" > "$file.sha256")
+app="$stage/Whichbit.app"
+image="$stage/$file"
+mount="$stage/volume"
+cleanup() {
+    if [[ -d "$mount" ]]; then hdiutil detach "$mount" || return 1; fi
+    rm -rf -- "$stage"
+}
+trap cleanup EXIT
+# Never sign a previously unpacked development runtime.
+if [[ $# == 1 ]]; then export WHICHBIT_RUNTIME_DIR="$stage/runtime-files"; fi
+scripts/package release "$app"
+
+notarize() {
+    local response="$stage/result.json"
+    xcrun notarytool submit "$1" --keychain-profile "$profile" --wait --output-format json > "$response"
+    cat "$response"
+    if [[ $(plutil -extract status raw "$response") != Accepted ]]; then
+        echo "Apple did not accept this submission. Check the submission ID with xcrun notarytool log." >&2
+        exit 1
+    fi
+    xcrun stapler staple "$2"
+    xcrun stapler validate "$2"
+}
+
+if [[ $# == 1 ]]; then
+    # The Ollama distribution includes helpers, libraries and symlinks to them.
+    find "$app/Contents/Resources/Ollama" -type f -print0 > "$stage/runtime"
+    while IFS= read -r -d '' binary; do
+        kind=$(file -b "$binary")
+        if [[ $kind == *Mach-O* ]]; then
+            codesign --force --timestamp --options runtime --sign "$identity" "$binary"
+            codesign --verify --strict "$binary"
+        fi
+    done < "$stage/runtime"
+    codesign --force --timestamp --options runtime --sign "$identity" "$app"
+    codesign --verify --deep --strict "$app"
+    ditto -c -k --keepParent "$app" "$stage/Whichbit.zip"
+    notarize "$stage/Whichbit.zip" "$app"
+fi
+codesign --verify --strict --verbose=2 "$app"
+uvx --from dmgbuild==2.0.0 dmgbuild -D app="$app" -s scripts/dmg.py Whichbit "$image"
+if [[ $# == 1 ]]; then
+    codesign --force --timestamp --sign "$identity" "$image"
+    notarize "$image" "$image"
+    codesign --verify --strict "$image"
+    spctl --assess --type open --context context:primary-signature --verbose=4 "$image"
+fi
+hdiutil verify "$image"
+mkdir "$mount"
+hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$image"
+codesign --verify --deep --strict --verbose=2 "$mount/Whichbit.app"
+test "$(readlink "$mount/Applications")" = /Applications
+if [[ $# == 1 ]]; then
+    xcrun stapler validate "$mount/Whichbit.app"
+    spctl --assess --type execute --verbose=4 "$mount/Whichbit.app"
+fi
+mkdir -p "$out"
+(cd "$stage" && shasum -a 256 "$file" > "$file.sha256")
+mv "$image" "$image.sha256" "$out/"

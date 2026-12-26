@@ -2,20 +2,26 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mode="${1:-release}"
-mkdir -p .local/Whichbit.iconset .local/ollama dist
-if [[ ! -x .local/ollama/ollama ]]; then
-    curl -fLsS --retry 3 -o .local/ollama/runtime.tgz https://github.com/ollama/ollama/releases/download/v0.40.26/ollama-darwin.tgz
-    echo "9398294c675959cbe0e01aa87682dc01efd36a38d307eaa7ce1ba4bae040ab3c  .local/ollama/runtime.tgz" | shasum -a 256 -c -
-    tar -xzf .local/ollama/runtime.tgz -C .local/ollama
+runtime=${WHICHBIT_RUNTIME_DIR:-.local/ollama}
+mkdir -p .local/Whichbit.iconset "$runtime" dist
+if [[ ! -x "$runtime/ollama" ]]; then
+    curl -fLsS --retry 3 -o "$runtime/runtime.tgz" https://github.com/ollama/ollama/releases/download/v0.40.26/ollama-darwin.tgz
+    echo "9398294c675959cbe0e01aa87682dc01efd36a38d307eaa7ce1ba4bae040ab3c  $runtime/runtime.tgz" | shasum -a 256 -c -
+    tar -xzf "$runtime/runtime.tgz" -C "$runtime"
 fi
 scripts/swift build -c "$mode"
-stage=$(mktemp -d)
-app="$stage/Whichbit.app"
-destination="dist/$mode/Whichbit.app"
+if [[ $# == 2 ]]; then
+    app="$2"
+    [[ ! -e "$app" && "$app" == /*/Whichbit.app ]] || exit 2
+else
+    stage=$(mktemp -d)
+    trap 'rm -rf -- "$stage"' EXIT
+    app="$stage/Whichbit.app"
+fi
 mkdir -p "dist/$mode"
 contents="$app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources/Ollama"
-for asset in .local/ollama/*; do
+for asset in "$runtime"/*; do
     [[ "$asset" == *.tgz ]] || cp -cR "$asset" "$contents/Resources/Ollama/"
 done
 cp LICENSE "$contents/Resources/Whichbit-LICENSE.txt"
@@ -27,6 +33,10 @@ python3 scripts/icns.py "$contents/Resources/Whichbit.icns"
 cp scripts/Info.plist "$contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
-ditto --norsrc --noextattr "$app" "$destination"
-codesign --verify "$destination"
-printf 'Built %s/%s\n' "$PWD" "$destination"
+if [[ $# != 2 ]]; then
+    destination="dist/$mode/Whichbit.app"
+    ditto --norsrc --noextattr "$app" "$destination"
+    codesign --verify "$destination"
+    app="$destination"
+fi
+printf 'Built %s\n' "$app"

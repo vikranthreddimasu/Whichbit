@@ -103,6 +103,31 @@ import SwiftUI
         desk.engine.online = true
         desk.engine.models = [LocalModel(name:"qwen3:4b",size:2497293931)]
         desk.engine.model = "qwen3:4b"
+        if ProcessInfo.processInfo.environment["WHICHBIT_WEBSITE"] == "1" {
+            guard dark else { continue }
+            desk.isFullScreen = true
+            desk.inspectorWidth = 460
+            desk.book.turns = [
+                Turn(question:"Where did the team find ferns?",answer:"High in the old redwoods. Fallen needles collect in the forks of their branches, forming small pockets of soil where leatherleaf ferns grow [1].",model:"qwen3:4b",evidence:refs),
+                turn,
+                Turn(question:"Was the clearing wet too?",answer:"The gauge in the clearing stayed dry. Both gauges were out for the same week in July, so the team could compare them directly [2].",model:"qwen3:4b",evidence:refs)
+            ]
+            func desktop(_ name:String) async throws {
+                try await capture(name,width:1920,height:1080)
+            }
+            desk.show(.passages(refs,2,turn.id))
+            try await desktop("citations")
+            desk.closePanel()
+            desk.showStudio = true
+            try await desktop("studio")
+            desk.show(.output(sample.outputs[0].id))
+            try await desktop("Flashcards")
+            desk.closePanel()
+            desk.engine.models = []
+            desk.settings(.models)
+            try await desktop("setup")
+            continue
+        }
         try await capture("home",width:1270,height:865)
         desk.isFullScreen = true
         try await capture("desktop",width:1920,height:1080)

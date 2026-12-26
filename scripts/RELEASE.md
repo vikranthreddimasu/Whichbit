@@ -1,0 +1,15 @@
+# Developer ID distribution
+
+Use an Apple silicon Mac with Xcode, uv and an active Apple Developer Program team. For a new release, bump the marketing version and build number in scripts/Info.plist. Build from a reviewed checkout with a clean Ollama cache so the packaging script verifies the pinned archive. Run `scripts/swift test` first.
+
+1. Install the team's Developer ID Application certificate and private key in the login Keychain. Run `security find-identity -v -p codesigning` and copy the 40-character hash next to that identity.
+2. Run `xcrun notarytool store-credentials Whichbit` interactively. Enter the Apple ID, team ID and an app-specific password when prompted. Keep credentials out of shell history and version control. To reuse a different profile, set WHICHBIT_NOTARY_PROFILE to its name.
+3. Run the following from the repository root with the identity hash substituted.
+
+```sh
+WHICHBIT_SIGN_IDENTITY=YOUR_IDENTITY_HASH scripts/distribute --notarize
+```
+
+This submits the signed app archive and then the signed installer to Apple. The script checks acceptance, staples and validates both tickets, and checks Gatekeeper against the installer and mounted app. On rejection use `xcrun notarytool log SUBMISSION_ID --keychain-profile Whichbit` to inspect Apple's report. Do not publish a failed build.
+
+Verify the checksum in dist/notarized and test a browser download on a clean Mac. Launch the app, run the bundled Ollama and ask a question in the sample notebook. Publish the DMG and checksum from dist/notarized together under the new version. Update the release links, installation copy and signing status on the website and in README.md only after checking the public download.

@@ -76,7 +76,7 @@ See [the design notes](DESIGN.md) for the product research and scope, and [testi
 
 ## Distribution and contributions
 
-On Apple silicon, install uv and use `scripts/distribute` to package a local release with dmgbuild, verify the mounted app and generate the checksum in dist. The script uses a local signature and does not submit to Apple. The [website](website/README.md) is deployed separately.
+On Apple silicon, install uv and use `scripts/distribute` to package a local release with dmgbuild, verify the mounted app and generate the checksum in dist. By default the script uses a local signature and does not submit to Apple. See [Developer ID distribution](scripts/RELEASE.md) for notarization. The [website](website/README.md) is deployed separately.
 
 Issues and pull requests are welcome. Include your macOS version, model tag and a minimal example using fictional data. Never attach your own notebook or source documents to a public report. Run `scripts/swift test` before sending changes.
 
