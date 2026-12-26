@@ -147,7 +147,7 @@ struct LibraryBrowser: View {
                 Spacer()
                 if browser.selected == nil && engine.online && engine.activity == nil {
                     Button("Help me choose") { browser.back() }
-                        .font(.control).buttonStyle(.plain).foregroundStyle(Color.create)
+                        .font(.control).buttonStyle(HoverStyle(corner:5)).foregroundStyle(Color.create)
                 }
             }.id("heading")
             if desk.busy { Text("Model changes are available when the current task finishes.").muted() }
@@ -245,7 +245,7 @@ struct LibraryBrowser: View {
                 if !short.isEmpty && short.count < all.count {
                     Button(browser.showAll ? "Suggested sizes":"All versions (\(all.count))") {
                         browser.showAll.toggle(); browser.warning = nil; browser.versionQuery = ""
-                    }.buttonStyle(.plain).foregroundStyle(Color.create).font(.control)
+                    }.buttonStyle(HoverStyle(corner:5)).foregroundStyle(Color.create).font(.control)
                 }
             }.padding(.top,4)
             if browser.showAll || short.isEmpty && all.count > 5 {

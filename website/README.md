@@ -2,20 +2,12 @@
 
 The public directory is a static site with no dependencies or analytics. Preview with `python3 -m http.server 8080 --bind 127.0.0.1 --directory public` from this folder.
 
-Production uses an assets-only Cloudflare Worker. The maintainer runs `cf deploy ./public --dry-run` and then `cf deploy ./public` from here using a signed-in cf CLI. Forks should change the Worker name, domains, redirect, canonical URL and GitHub links before deploying.
+Production uses an assets-only Cloudflare Worker. The maintainer runs `cf deploy ./public --dry-run` and then `cf deploy ./public` from here using the signed-in cf CLI (tested with 1.4.0). Forks should change the Worker name, domains, redirect, canonical URL and GitHub links before deploying.
 
-When releasing, update the two versioned download links, release notes link and installation text. Use only the fictional notebook fixtures for images. Export the dark captures for citations, studio, Flashcards and setup as lossless WebP files without metadata.
+## Desktop tour
 
-The secondary address has a separate redirect-only Worker in the redirect folder. Run the same preview and deployment commands there if the destination changes.
+From the repository root, run `scripts/tour` on a Retina Mac with cwebp installed. It renders the real SwiftUI workspace with a scripted fictional field study in isolated AppKit windows at 1920 × 1080 points. It exports seven views per theme at 3840 × 2160 pixels and refreshes preview.png. The text and model states are fixtures, not live inference benchmarks. Never substitute personal notebooks.
 
-From the repository root on a Retina Mac with cwebp installed, refresh the 1920 × 1080 point full-screen tour with the sample conversation.
+## Publishing
 
-```sh
-WHICHBIT_WEBSITE=1 WHICHBIT_SNAPSHOTS="$PWD/.local/site-full" scripts/swift test --filter workspaceSnapshots
-for shot in citations studio Flashcards setup; do
-    cwebp -lossless -metadata none ".local/site-full/dark-$shot.png" -o "website/public/$shot.webp"
-done
-cp .local/site-full/dark-citations.png website/public/preview.png
-```
-
-Check the four images at 3840 × 2160 pixels and refresh the asset query versions in index.html and site.js before deploying.
+Update the download URLs, release link, version, asset query strings and signing disclosure. Check both themes, small screens and the enlarged preview. Publish only after validating the GitHub downloads. The legacy address uses the separate redirect Worker in the redirect folder.

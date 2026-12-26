@@ -8,10 +8,10 @@ out = Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)
 groups = {
     "Workspace": "desktop home compact focus conversation draft suggestions no-selection wide resized expanded empty waiting error",
-    "Notebooks": "switcher welcome-switcher books create library search actions",
-    "Sources": "add link paste source-menu selection reader citations small-passages nested",
-    "Studio": "studio generate saved new-note note quiz Flashcards Slide-deck Audio-overview Briefing Study-guide FAQ Timeline Mind-map Data-table Custom-report export",
-    "Preferences": "models settings chat-settings setup installed compare directory browse-search variants fit-warning downloading retry ready offline data shortcuts",
+    "Notebooks": "chat-menu large-library welcome-switcher books create library search actions",
+    "Sources": "sources add link paste source-menu selection reader citations small-passages nested",
+    "Studio": "studio generate saved new-note Note quiz Flashcards Slide-deck Audio-overview Briefing Study-guide FAQ Timeline Mind-map Data-table Custom-report export",
+    "Preferences": "first-run models settings chat-settings setup installed compare directory browse-search variants fit-warning downloading retry ready offline data shortcuts",
 }
 labels = {
     "home": "Notebook", "desktop":"1920 × 1080 workspace", "compact":"Compact notebook", "wide":"Wide reader",
@@ -39,7 +39,7 @@ nav{position:sticky;top:0;background:var(--paper);padding:16px 0;gap:22px;overfl
 h2{margin:44px 0 28px;scroll-margin-top:66px}h3{font-size:15px;font-weight:500;margin:25px 0 13px}
 section{display:grid;grid-template-columns:1fr 1fr;gap:2vw;margin-bottom:38px}section img{display:block;width:100%;border-radius:12px;box-shadow:0 2px 10px #0001}
 @media(max-width:800px){section{grid-template-columns:1fr}}
-</style></head><body><header><img src="icon.png" alt=""><div><h1>Whichbit 1.7.0</h1>
+</style></head><body><header><img src="icon.png" alt=""><div><h1>Whichbit 1.8.1</h1>
 <p>Sample notebook · Light and dark mode · Select a view for full resolution</p></div></header><nav>''']
 html.extend(f'<a href="#{group}">{group}</a>' for group in groups)
 html.append('</nav>')

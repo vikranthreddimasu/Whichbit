@@ -1,162 +1,166 @@
 import SwiftUI
 
-private enum Rail {
-    static let row: CGFloat = 34
-    static let label = Font.workspace(15.5)
-    static let section = Font.system(size:15,weight:.regular)
-}
-
-struct SourcesPane: View {
+struct NotebookSidebar: View {
     let desk: Desk
-    @State private var expanded = true
-    @State private var showSaved = true
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    private struct ChatRow: Identifiable {
+        let id: ChatRowID
+        let chat: ConversationLog
+    }
+    @State private var hoveredChat: ChatRowID?
     @State private var hover: UUID?
+
+    private var notebooks: [Notebook] {
+        ([desk.book] + desk.others).sorted {
+            if ($0.pinned == true) != ($1.pinned == true) { return $0.pinned == true }
+            return $0.title.localizedStandardCompare($1.title) == .orderedAscending
+        }
+    }
 
     var body: some View {
         VStack(spacing:0) {
-            HStack(spacing:10) {
-                if !desk.isFullScreen { Spacer(minLength:WindowMetrics.controlsInset - 10) }
-                IconButton("sidebar.left","Hide sidebar  ⌘1",tint:.faint) { desk.showSources = false }
+            HStack(spacing:4) {
+                if !desk.isFullScreen { Spacer(minLength:WindowMetrics.controlsInset - 12) }
+                IconButton("sidebar.left","Hide sidebar  ⌘1",tint:.faint) { desk.showSidebar = false }
                 if desk.isFullScreen { Spacer() }
-                IconButton("chevron.left","Back  ⌘[",tint:.faint) { desk.navigate(.back) }
-                    .disabled(!desk.canNavigate(.back))
-                IconButton("chevron.right","Forward  ⌘]",tint:.faint) { desk.navigate(.forward) }
-                    .disabled(!desk.canNavigate(.forward))
+                IconButton("chevron.left","Back  ⌘[",tint:.faint) { desk.navigate(.back) }.disabled(!desk.canNavigate(.back))
+                IconButton("chevron.right","Forward  ⌘]",tint:.faint) { desk.navigate(.forward) }.disabled(!desk.canNavigate(.forward))
             }.padding(.leading,2).frame(height:WindowMetrics.header).background(WindowDragGestureView())
-            HStack(spacing:11) {
-                Button { desk.openFly(.sidebarBooks) } label: {
-                    HStack(spacing:8) {
-                        Text("Whichbit").font(.system(size:21,weight:.semibold)).tracking(-0.5)
-                        Image(systemName:"chevron.down").font(.system(size:10)).foregroundStyle(Color.faint)
-                    }.padding(.horizontal,8).frame(height:34)
-                }.buttonStyle(HoverStyle()).trigger(.sidebarBooks).disabled(desk.busy)
-                    .accessibilityLabel("Whichbit, switch notebooks").help("Switch notebooks")
-                Spacer(minLength:0)
-                Button { desk.fly = .create } label: {
-                    Image(systemName:"plus").font(.system(size:15,weight:.medium))
-                        .foregroundStyle(Color.create).frame(width:31,height:31)
-                        .background(Color.create.opacity(0.12),in:Circle())
-                }.buttonStyle(HoverStyle(tint:.create,corner:16)).disabled(desk.busy)
-                    .accessibilityLabel("New notebook").help("New notebook  ⌘N")
-                IconButton("magnifyingglass","Search notebook  ⌘K") { desk.fly = .search }
-            }.frame(height:48).padding(.trailing,10).padding(.bottom,10)
-            ScrollView {
-                LazyVStack(alignment:.leading,spacing:0) {
-                    navigation("square.and.pencil","New chat") { desk.startChat() }.disabled(desk.busy).help("New chat  ⌘T")
-                    navigation("note.text","New note") { desk.show(.note(nil)) }.help("New note  ⇧⌘N")
-                    navigation("books.vertical","Library") { desk.openLibrary() }.disabled(desk.busy).help("Library  ⌘O")
-                    section("Sources",isOpen:$expanded) {
-                        IconButton("plus","Add sources") { desk.openFly(.sidebarAdd) }.trigger(.sidebarAdd).disabled(desk.busy)
-                    }
-                    if expanded {
-                        if desk.book.sources.isEmpty {
-                            navigation("plus","Add sources") { desk.fly = .add }.disabled(desk.busy)
+            HStack {
+                Text("Whichbit").font(.system(size:20,weight:.semibold)).tracking(-0.55)
+                Spacer()
+                IconButton("books.vertical","Open library  ⌘O") { desk.openLibrary() }.disabled(desk.busy)
+            }.padding(.leading,10).padding(.trailing,4).frame(height:42).padding(.bottom,7)
+            SideRow(symbol:"square.and.pencil",name:"New chat",key:"⌘T") { desk.startChat() }.disabled(desk.busy)
+            SideRow(symbol:"magnifyingglass",name:"Search",key:"⌘K") { desk.fly = .search }
+            HStack {
+                Text("Notebooks").font(.sectionLabel).foregroundStyle(Color.faint)
+                Spacer()
+                IconButton("plus","New notebook  ⌘N") { desk.fly = .create }.disabled(desk.busy)
+            }.padding(.leading,10).padding(.trailing,4).frame(height:34).padding(.top,16)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing:2) {
+                        ForEach(notebooks) { book in
+                            notebookRow(book).id(book.id)
+                            if desk.expandedNotebooks.contains(book.id) { conversations(book) }
                         }
-                        ForEach(desk.book.sources) { source in sourceRow(source) }
-                    }
-                    section("Saved",isOpen:$showSaved) {
-                        IconButton("plus","New note") { desk.show(.note(nil)) }
-                    }
-                    if showSaved {
-                        ForEach(desk.book.outputs.prefix(8)) { item in
-                            Button { desk.show(.output(item.id)) } label: {
-                                HStack(spacing:6) {
-                                    Text(item.title).lineLimit(1)
-                                    Spacer(minLength:0)
-                                    Image(systemName:item.format.symbol).font(.system(size:13))
-                                        .foregroundStyle(Color.faint).frame(width:28)
-                                }.padding(.leading,8).padding(.trailing,10).frame(height:Rail.row)
-                            }.buttonStyle(HoverStyle()).selectedRow(desk.panel?.id == item.id.uuidString)
-                                .help(item.title + " · " + item.format.rawValue)
-                        }
-                        if desk.book.outputs.count > 8 {
-                            navigation("ellipsis","View all") {
-                                desk.panel = nil; desk.large = false; desk.showStudio = true; desk.studioNotes = true
-                            }
-                        }
-                        if desk.book.outputs.isEmpty { navigation("note.text","Write a note") { desk.show(.note(nil)) } }
-                    }
-                    if let threads = desk.book.history, !threads.isEmpty {
-                        Text("Chats").font(Rail.section).foregroundStyle(Color.faint)
-                            .padding(.leading,8).frame(height:Rail.row).padding(.top,16)
-                        ForEach(threads) { thread in
-                            Button {
-                                desk.panel = nil; desk.large = false; desk.resume(thread)
-                            } label: {
-                                Text(thread.title).lineLimit(1).padding(.horizontal,8)
-                                    .frame(maxWidth:.infinity,alignment:.leading).frame(height:Rail.row)
-                            }.buttonStyle(HoverStyle()).disabled(desk.busy).help(thread.title)
-                        }
-                    }
-                }.padding(.bottom,14)
-            }.scrollIndicators(.automatic)
-            if case .downloading = desk.engine.activity {
-                navigation("arrow.down.circle","Downloading model " + (desk.engine.progress?.formatted(.percent.precision(.fractionLength(0))) ?? "")) {
-                    desk.settings(.models)
+                    }.padding(.bottom,12)
                 }
+                .onChange(of:desk.book.id,initial:true) { _, id in
+                    desk.expandedNotebooks.insert(id)
+                    proxy.scrollTo(id)
+                }
+                .onChange(of:desk.book.chatID) { _,_ in
+                    desk.expandedNotebooks.insert(desk.book.id)
+                    proxy.scrollTo(ChatRowID(notebook:desk.book.id,chat:desk.book.chatID))
+                }
+            }
+            if case .downloading = desk.engine.activity {
+                SideRow(symbol:"arrow.down.circle",name:"Downloading model",key:desk.engine.progress?.formatted(.percent.precision(.fractionLength(0))) ?? "") { desk.settings(.models) }
             }
             if case .failed = desk.engine.activity {
-                navigation("exclamationmark.circle","Download failed") { desk.settings(.models) }
+                SideRow(symbol:"exclamationmark.circle",name:"Download failed") { desk.settings(.models) }
             }
-            navigation("gearshape","Settings") { desk.settings() }.help("Settings  ⌘,")
-                .foregroundStyle(Color.faint).padding(.top,6).padding(.bottom,9)
-        }.font(Rail.label).tracking(0.22).foregroundStyle(Color.navigation).padding(.horizontal,10)
-        .onChange(of:desk.book.id) { expanded = true; showSaved = true; hover = nil }
-        .onChange(of:desk.book.sources.count) { expanded = true }
-        .onChange(of:desk.book.outputs.count) { showSaved = true }
+            SideRow(symbol:"gearshape",name:"Settings",key:"⌘,") { desk.settings() }.padding(.vertical,9)
+        }.foregroundStyle(Color.navigation).padding(.horizontal,10)
     }
 
-    private func navigation(_ symbol: String,_ title: String,action: @escaping () -> Void) -> some View {
-        Button(action:action) {
-            HStack(spacing:8) {
-                Image(systemName:symbol).font(.system(size:14)).frame(width:18)
-                Text(title).lineLimit(1)
-                Spacer(minLength:0)
-            }.padding(.horizontal,8).frame(height:Rail.row)
-        }.buttonStyle(HoverStyle())
-    }
-
-    private func sourceRow(_ source: Source) -> some View {
-        let active = desk.panel?.id == source.id.uuidString
-        let over = hover == source.id || desk.fly == .row(source.id)
+    private func notebookRow(_ book: Notebook) -> some View {
+        let active = book.id == desk.book.id
+        let open = desk.expandedNotebooks.contains(book.id)
+        let over = hover == book.id
+        let selected = active && !open
+        let disclosure = open ? "Collapse" : "Expand"
         return HStack(spacing:0) {
-            Button { desk.show(.source(source.id)) } label: {
-                Text(source.title).lineLimit(1).foregroundStyle(source.selected ? Color.navigation:Color.faint)
-                    .frame(maxWidth:.infinity,alignment:.leading)
-                    .padding(.leading,8).padding(.trailing,over ? 31:6)
-                    .frame(height:Rail.row).contentShape(Rectangle())
-            }.buttonStyle(.plain).help(source.title + " · " + source.kind)
-                .overlay(alignment:.trailing) {
-                    if over {
-                        IconButton("ellipsis","Source actions") { desk.openFly(.row(source.id)) }
-                    }
-                }
-                .accessibilityAction(named:"Source actions") { desk.openFly(.row(source.id)) }
-            Button { desk.toggle(source) } label: {
-                Image(systemName:source.selected ? "checkmark":"circle")
-                    .font(.system(size:12,weight:.medium)).foregroundStyle(over ? Color.ink:Color.faint)
-                    .frame(width:28,height:Rail.row).contentShape(Rectangle())
-            }.buttonStyle(HoverStyle()).padding(.trailing,10)
-                .accessibilityLabel((source.selected ? "Exclude ":"Include ") + source.title)
-                .accessibilityValue(source.selected ? "Included":"Excluded")
-                .help(source.selected ? "Exclude from answers":"Include in answers")
-        }.selectedRow(active)
-            .background(Color.ink.opacity(over && !active ? 0.055:0),in:.rect(cornerRadius:8))
-            .onHover { inside in if inside { hover = source.id } else if hover == source.id { hover = nil } }
-            .trigger(.row(source.id))
-            .secondaryClick { desk.openFly(.row(source.id)) }
+            Button {
+                setExpanded(!open,book.id)
+            } label: {
+                ZStack {
+                    Image(systemName:open ? "folder.fill" : "folder")
+                        .font(.system(size:14)).opacity(over ? 0:1)
+                    Image(systemName:"chevron.right").font(.system(size:11,weight:.semibold))
+                        .rotationEffect(.degrees(open ? 90:0)).opacity(over ? 1:0)
+                }.foregroundStyle(Color.muted).frame(width:28,height:28)
+                    .animation(reduced ? nil : .easeOut(duration:0.1),value:over)
+            }.buttonStyle(HoverStyle(corner:6))
+                .accessibilityLabel(disclosure + " " + book.title)
+                .accessibilityValue(open ? "Expanded":"Collapsed")
+                .help(disclosure + " chats")
+            Button {
+                desk.switchTo(book)
+                setExpanded(true,book.id)
+            } label: {
+                Text(book.title).font(.system(size:14,weight:active ? .semibold:.medium))
+                    .lineLimit(1).truncationMode(.middle).padding(.leading,4)
+                    .frame(maxWidth:.infinity,alignment:.leading).frame(height:32)
+            }.buttonStyle(RowPressStyle()).disabled(desk.busy).help(book.title)
+                .accessibilityAddTraits(active ? .isSelected:[])
+                .onKeyPress(.leftArrow) { setExpanded(false,book.id); return .handled }
+                .onKeyPress(.rightArrow) { setExpanded(true,book.id); return .handled }
+            RowAccessory(pinned:book.pinned == true,visible:over,symbol:"square.and.pencil",title:"New chat in " + book.title) {
+                desk.switchTo(book)
+                setExpanded(true,book.id)
+                desk.startChat()
+            }.disabled(desk.busy)
+        }.padding(.leading,5.5).padding(.trailing,4)
+            .navigationRow(selected:selected,hovered:over)
+            .onHover { inside in if inside { hover = book.id } else if hover == book.id { hover = nil } }
     }
 
-    private func section<Content: View>(_ label: String,isOpen: Binding<Bool>,@ViewBuilder controls: () -> Content) -> some View {
-        HStack(spacing:3) {
-            Button { isOpen.wrappedValue.toggle() } label: {
-                HStack(spacing:6) {
-                    Text(label).font(Rail.section)
-                    if !isOpen.wrappedValue { Image(systemName:"chevron.right").font(.caption2) }
-                    Spacer()
-                }.foregroundStyle(Color.faint).frame(height:Rail.row).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityValue(isOpen.wrappedValue ? "Expanded":"Collapsed")
-            controls()
-        }.padding(.leading,8).padding(.trailing,10).padding(.top,17)
+    private func setExpanded(_ open: Bool,_ id: UUID) {
+        withAnimation(reduced ? nil : .easeOut(duration:0.15)) {
+            if open { desk.expandedNotebooks.insert(id) }
+            else { desk.expandedNotebooks.remove(id) }
+        }
+    }
+
+    @ViewBuilder private func conversations(_ book: Notebook) -> some View {
+        let all = desk.expandedLists.contains(book.id)
+        let chats = book.chats
+        let visible = all ? chats : chats.enumerated().compactMap { i, chat in
+            i < 5 || chat.pinned == true || chat.id == book.chatID ? chat : nil
+        }
+        ForEach(visible.map { ChatRow(id:ChatRowID(notebook:book.id,chat:$0.id),chat:$0) }) { item in
+            conversation(item).id(item.id)
+        }
+        if all || visible.count < chats.count {
+            Button {
+                withAnimation(reduced ? nil : .easeOut(duration:0.15)) {
+                    if all { desk.expandedLists.remove(book.id) } else { desk.expandedLists.insert(book.id) }
+                }
+            } label: {
+                Text(all ? "Show fewer" : "Show all (\(chats.count))").muted()
+                    .padding(.horizontal,10).frame(height:30)
+            }.buttonStyle(HoverStyle()).frame(maxWidth:.infinity,alignment:.leading).padding(.leading,28)
+        }
+    }
+
+    private func conversation(_ item: ChatRow) -> some View {
+        let row = item.id
+        let chat = item.chat
+        let selected = desk.book.id == row.notebook && row.chat == desk.book.chatID
+        let over = hoveredChat == row || desk.fly == .chat(row)
+        return HStack(spacing:0) {
+            Button {
+                if !selected { desk.openChat(row.chat,in:row.notebook) }
+                desk.focusRequest += 1
+            } label: {
+                Text(chat.title).lineLimit(1).truncationMode(.middle).font(.workspace(14))
+                    .foregroundStyle(selected ? Color.ink : Color.navigation)
+                    .padding(.leading,10).frame(maxWidth:.infinity,alignment:.leading).frame(height:32)
+            }.buttonStyle(RowPressStyle()).help(chat.title)
+                .accessibilityAddTraits(selected ? .isSelected:[])
+                .accessibilityValue(chat.pinned == true ? "Pinned":"")
+                .accessibilityAction(named:"Chat actions") { desk.openFly(.chat(row)) }
+                .onKeyPress(.leftArrow) { setExpanded(false,row.notebook); return .handled }
+            RowAccessory(pinned:chat.pinned == true,visible:over,symbol:"ellipsis",title:"Actions for " + chat.title) {
+                desk.openFly(.chat(row))
+            }
+        }.padding(.trailing,4).navigationRow(selected:selected,hovered:over)
+            .disabled(desk.busy)
+            .onHover { inside in if inside { hoveredChat = row } else if hoveredChat == row { hoveredChat = nil } }
+            .secondaryClick { if !desk.busy { desk.openFly(.chat(row)) } }
+            .trigger(.chat(row)).padding(.leading,28)
     }
 }

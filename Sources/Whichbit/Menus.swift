@@ -62,9 +62,11 @@ private struct MenuOptionsKey: PreferenceKey {
 }
 private extension EnvironmentValues {
     @Entry var highlightedOption: String? = nil
+    @Entry var menuSelection: Binding<Int?> = .constant(nil)
 }
 
 private struct MenuKeys: ViewModifier {
+    var focusFirst = false
     @State private var options = [MenuOption]()
     @State private var selected: Int?
     @FocusState private var focused: Bool
@@ -76,11 +78,15 @@ private struct MenuKeys: ViewModifier {
         ScrollViewReader { reader in
             content
                 .environment(\.highlightedOption,highlight)
+                .environment(\.menuSelection,$selected)
                 .onPreferenceChange(MenuOptionsKey.self) { items in
-                    Task { @MainActor in options = items }
+                    Task { @MainActor in
+                        if focusFirst && options.isEmpty && !items.isEmpty { selected = 0 }
+                        options = items
+                    }
                 }
-                .focusable().focusEffectDisabled().focused($focused)
-                .task { await Task.yield(); focused = true }
+                .focusable(!focusFirst).focusEffectDisabled().focused($focused)
+                .task { if !focusFirst { await Task.yield(); focused = true } }
                 .onKeyPress(.downArrow) { step(1) }
                 .onKeyPress(.upArrow) { step(-1) }
                 .onKeyPress(.return) {
@@ -107,7 +113,9 @@ struct MenuLine: View {
     var identifier: String? = nil
     var action: @MainActor @Sendable () -> Void
     @Environment(\.highlightedOption) private var highlight
+    @Environment(\.menuSelection) private var selection
     @Environment(\.isEnabled) private var enabled
+    @FocusState private var keyboardFocus: Bool
     var key: String { identifier ?? icon + name }
     var body: some View {
         Button(action:action) {
@@ -120,6 +128,9 @@ struct MenuLine: View {
             }.font(.ui).padding(.horizontal,9).frame(height:33)
         }.buttonStyle(HoverStyle()).accessibilityAddTraits(checked ? .isSelected:[])
             .selectedRow(highlight == key).id(key)
+            .focusable().focusEffectDisabled(highlight == key).focused($keyboardFocus)
+            .onChange(of:highlight,initial:true) { _,id in if id == key { keyboardFocus = true } }
+            .onHover { if $0 && highlight != nil { selection.wrappedValue = nil } }
             .preference(key:MenuOptionsKey.self,value:enabled ? [MenuOption(id:key,checked:checked,action:action)] : [])
     }
 }
@@ -131,7 +142,7 @@ struct MenuTitle: View {
             .frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,10).padding(.vertical,7)
     }
 }
-enum Removal { case book, source(Source), output(Output) }
+enum Removal { case chat(ChatRowID,String), book, source(Source), output(Output) }
 
 struct FlyContent: View {
     let desk: Desk
@@ -144,17 +155,23 @@ struct FlyContent: View {
                 switch fly {
                 case .search: QuickFind(desk:desk)
                 case .web: LinkEntry(desk:desk)
+                case .renameChat(let id): NameEntry(desk:desk,rename:true,chatID:id)
                 case .create,.rename: NameEntry(desk:desk,rename:fly == .rename)
-                case .scope,.studioScope: ScopeMenu(desk:desk).modifier(MenuKeys())
+                case .studioScope: ScopeMenu(desk:desk).modifier(MenuKeys())
                 default:
-                    VStack(spacing:1) { lines }.padding(6).frame(width:width).modifier(MenuKeys())
+                    VStack(spacing:1) { lines }.padding(6).frame(width:width)
+                        .modifier(MenuKeys(focusFirst:isChatMenu))
                 }
             }
         }.font(.ui).onExitCommand { desk.back() }
     }
+    var isChatMenu: Bool {
+        if case .chat = fly { return true }
+        return false
+    }
     var width: CGFloat {
         switch fly {
-        case .models,.books,.sidebarBooks,.welcomeBooks: 292
+        case .models,.books: 292
         case .suggestions: 354
         case .actions: 272
         case .add,.composerAdd,.sidebarAdd: 264
@@ -173,14 +190,26 @@ struct FlyContent: View {
                     desk.generate(focus:question)
                 }
             }
+        case .chat(let id):
+            if let chat = desk.chat(at:id) {
+                MenuLine(icon:"pencil",name:"Rename chat",detail:id.chat == desk.book.chatID && id.notebook == desk.book.id ? "⌥⌘R":"") { desk.fly = .renameChat(id) }
+                MenuLine(icon:"pin",name:chat.pinned == true ? "Unpin chat":"Pin chat",detail:id.chat == desk.book.chatID && id.notebook == desk.book.id ? "⌥⌘P":"") { desk.editChat(id,pin:chat.pinned != true) }
+                rule
+                MenuLine(icon:"trash",name:"Delete chat",danger:true) { removing = .chat(id,chat.title) }
+            }
         case .actions:
             MenuTitle(desk.book.example ? "Sample notebook · Fictional field study" : desk.book.title)
+            MenuLine(icon:"pin",name:desk.book.pinned == true ? "Unpin notebook":"Pin notebook") {
+                desk.book.pinned = desk.book.pinned != true
+                desk.save()
+                desk.fly = nil
+            }
             MenuLine(icon:"pencil",name:"Rename") { desk.fly = .rename }
             MenuLine(icon:"square.and.arrow.up",name:"Export notebook",detail:"⇧⌘E") { desk.fly = nil; desk.backup() }
             MenuLine(icon:"doc.text",name:"Export Markdown") { desk.fly = nil; desk.export(desk.book.title,ext:"md") { Data(desk.book.markdown.utf8) } }
             rule
             MenuLine(icon:"trash",name:"Move to Trash",danger:true) { removing = .book }.disabled(desk.busy)
-        case .books,.sidebarBooks,.welcomeBooks:
+        case .books:
             MenuTitle("Notebooks")
             ForEach(([desk.book]+desk.others).prefix(7)) { book in
                 MenuLine(icon:"book.closed",name:book.title,checked:book.id == desk.book.id,identifier:book.id.uuidString) { desk.switchTo(book) }
@@ -250,6 +279,7 @@ struct RemovalView: View {
     let item: Removal
     var info: (String,String,String) {
         switch item {
+        case .chat(_,let title): ("Delete chat?", "“" + title.limited(60) + "” will be deleted. Sources and saved work will stay in this notebook.","Delete")
         case .book: ("Move notebook to Trash?",desk.book.title + " and its contents can be recovered from the Trash.","Move to Trash")
         case .source(let source): ("Remove source?",source.title + " will be removed. Existing chats and saved work keep their cited passages.","Remove")
         case .output(let output): ("Delete " + output.format.rawValue.lowercased() + "?",output.title + " will be permanently deleted.","Delete")
@@ -265,6 +295,7 @@ struct RemovalView: View {
                 Action(info.2,nil,.destructive) {
                     desk.fly = nil
                     switch item {
+                    case .chat(let id,_): desk.deleteChat(id)
                     case .book: desk.deleteBook()
                     case .source(let source):
                         desk.book.sources.removeAll { $0.id == source.id }; desk.book.example = false; desk.save()
@@ -297,7 +328,7 @@ struct ScopeMenu: View {
                 Text(query.isEmpty ? "No sources yet":"No matching sources").muted().padding()
             } else {
                 ScrollView {
-                    VStack(spacing:1) {
+                    LazyVStack(spacing:1) {
                         ForEach(results) { source in
                             MenuLine(icon:source.symbol,name:source.title,checked:source.selected,identifier:source.id.uuidString) { desk.toggle(source) }
                         }
@@ -312,27 +343,29 @@ struct ScopeMenu: View {
 struct NameEntry: View {
     let desk: Desk
     let rename: Bool
+    var chatID: ChatRowID? = nil
     @State private var name = ""
     var valid: Bool { !name.trimmed.isEmpty && name.count <= 100 }
     var body: some View {
         VStack(alignment:.leading,spacing:17) {
             HStack {
-                Text(rename ? "Rename notebook":"New notebook").font(.system(size:17,weight:.semibold))
+                Text(chatID != nil ? "Rename chat":rename ? "Rename notebook":"New notebook").font(.system(size:17,weight:.semibold))
                 Spacer()
                 IconButton("xmark","Close") { desk.fly = nil }
             }
-            Entry(prompt:"Notebook title",text:$name,autofocus:true,submit:save)
+            Entry(prompt:chatID == nil ? "Notebook title":"Chat title",text:$name,autofocus:true,submit:save)
             HStack {
                 if name.count > 100 { Text("Use up to 100 characters").foregroundStyle(Color.danger).font(.small) }
                 Spacer()
                 Action("Cancel",nil,.quiet) { desk.fly = nil }
                 Action(rename ? "Save":"Create",nil,.primary,action:save).disabled(!valid)
             }
-        }.padding(20).frame(width:408).onAppear { if rename { name = desk.book.title } }
+        }.padding(20).frame(width:408).onAppear { if let chatID { name = desk.chat(at:chatID)?.title.limited(100) ?? "" } else if rename { name = desk.book.title } }
     }
     func save() {
         guard valid else { return }
-        if rename { desk.book.title = name.trimmed; desk.save(); desk.fly = nil }
+        if let chatID { desk.editChat(chatID,name:name.trimmed) }
+        else if rename { desk.book.title = name.trimmed; desk.save(); desk.fly = nil }
         else { desk.switchTo(Notebook(title:name.trimmed),new:true) }
     }
 }

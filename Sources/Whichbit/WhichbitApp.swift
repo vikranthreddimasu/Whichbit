@@ -25,21 +25,41 @@ struct WhichbitApp: App {
                         Button("Add Sources…") { desk.page = .notebook; desk.fly = .add }.keyboardShortcut("i")
                         Button("Export Notebook…") { desk.backup() }.keyboardShortcut("e",modifiers:[.command,.shift])
                     }.disabled(desk.busy || desk.settingUp)
-                    Button("Search Notebook") { desk.page = .notebook; desk.fly = .search }.keyboardShortcut("k").disabled(desk.settingUp)
+                    Button("Search All Notebooks") { desk.page = .notebook; desk.fly = .search }.keyboardShortcut("k").disabled(desk.settingUp)
                     Button("New Note") { desk.show(.note(nil)) }.keyboardShortcut("n",modifiers:[.command,.shift]).disabled(desk.settingUp)
                 }
                 CommandGroup(replacing:.appSettings) {
                     Button("Settings…") { desk.settings() }.keyboardShortcut(",").disabled(desk.settingUp)
                 }
                 CommandMenu("Notebook") {
+                    Button("Keyboard Shortcuts") { desk.settings(.shortcuts) }.keyboardShortcut("/").disabled(desk.settingUp)
                     Button("Go Back") { desk.navigate(.back) }.keyboardShortcut("[").disabled(!desk.canNavigate(.back))
                     Button("Go Forward") { desk.navigate(.forward) }.keyboardShortcut("]").disabled(!desk.canNavigate(.forward))
                     Button("Back or Dismiss") { if desk.settingUp { desk.finishSetup() } else { desk.back() } }.keyboardShortcut(.escape,modifiers:[])
                         .disabled(!desk.settingUp && (!desk.canGoBack || desk.renamingTitle))
                     Divider()
-                    Button("Toggle Sidebar") { desk.fly = nil; desk.showSources.toggle() }.keyboardShortcut("1").disabled(desk.settingUp || desk.page != .notebook)
+                    Button("Toggle Sidebar") {
+                        desk.fly = nil
+                        if let width = NSApp.keyWindow?.contentView?.bounds.width, !WorkspaceLayout(width:width,desk:desk).fitsSidebar {
+                            desk.revealSidebar()
+                        } else { desk.showSidebar.toggle() }
+                    }.keyboardShortcut("1").disabled(desk.settingUp || desk.page != .notebook)
+                    Button("Toggle Sources") { desk.toggleDrawer(.sources) }.keyboardShortcut("3").disabled(desk.settingUp)
                     Button("Toggle Studio") { desk.toggleStudio() }.keyboardShortcut("2").disabled(desk.settingUp)
                     Button("New Chat") { desk.startChat() }.keyboardShortcut("t").disabled(desk.busy || desk.settingUp)
+                    Divider()
+                    Group {
+                        Button("Previous Chat") { desk.moveChat(-1) }.keyboardShortcut("[",modifiers:[.command,.shift])
+                            .disabled(desk.book.history?.isEmpty != false)
+                        Button("Next Chat") { desk.moveChat(1) }.keyboardShortcut("]",modifiers:[.command,.shift])
+                            .disabled(desk.book.history?.isEmpty != false)
+                        Button(desk.book.chatPinned == true ? "Unpin Chat":"Pin Chat") {
+                            desk.editChat(desk.book.chatID,pin:desk.book.chatPinned != true)
+                        }.keyboardShortcut("p",modifiers:[.command,.option])
+                        Button("Rename Chat…") {
+                            desk.fly = .renameChat(ChatRowID(notebook:desk.book.id,chat:desk.book.chatID))
+                        }.keyboardShortcut("r",modifiers:[.command,.option])
+                    }.disabled(desk.busy || desk.settingUp || desk.fly != nil || desk.page != .notebook || desk.renamingTitle)
                     Divider()
                     Button("Stop") { desk.job?.cancel() }.keyboardShortcut(".").disabled(!desk.busy)
                 }
@@ -48,7 +68,7 @@ struct WhichbitApp: App {
 }
 
 extension Desk {
-    func backup() { export(book.title,ext:"folio") { try JSONEncoder().encode(book) } }
+    func backup() { flush(); export(book.title,ext:"folio") { try JSONEncoder().encode(book) } }
 }
 
 enum WindowMetrics {
@@ -66,7 +86,7 @@ struct WorkspaceLayout {
 
     @MainActor init(width: CGFloat, desk: Desk) {
         sidebar = min(318,max(242,(width * 0.21).rounded()))
-        studio = min(274,max(232,(width * 0.207).rounded()))
+        studio = min(352,max(300,(width * 0.247).rounded()))
         let sizing: (min: CGFloat, ideal: CGFloat, max: CGFloat)
         switch desk.panel {
         case .generate: sizing = (340,0.275,380)
@@ -81,12 +101,12 @@ struct WorkspaceLayout {
         default: sizing = (350,0.30,450)
         }
         let automatic = min(sizing.max,max(sizing.min,(width * sizing.ideal).rounded()))
-        let reserved = desk.panel != nil ? automatic : desk.showStudio ? studio : 0
+        let reserved = desk.panel != nil ? automatic : desk.drawer != nil ? studio : 0
         fitsSidebar = width - sidebar - reserved >= 458
-        let available = width - (fitsSidebar && desk.showSources ? sidebar : 0) - 448
-        let lower = sizing.min - 16
+        let available = width - (fitsSidebar && desk.showSidebar ? sidebar : 0) - 448
+        let lower: CGFloat = desk.panel == nil ? 284 : sizing.min - 16
         widthRange = lower...max(lower,min(680,available))
-        inspector = min(widthRange.upperBound,max(lower,desk.inspectorWidth ?? automatic))
+        inspector = min(widthRange.upperBound,max(lower,desk.inspectorWidth ?? (desk.panel == nil ? studio : automatic)))
     }
 }
 
@@ -121,8 +141,8 @@ struct Root: View {
         .background(TitlebarLayout(desk:desk))
         .animation(motion,value:desk.settingUp)
         .animation(motion,value:desk.page)
-        .animation(motion,value:desk.showStudio)
-        .animation(motion,value:desk.showSources)
+        .animation(motion,value:desk.drawer)
+        .animation(motion,value:desk.showSidebar)
         .animation(motion,value:desk.panel?.id)
         .animation(motion,value:desk.large)
         .animation(motion,value:desk.outputPassage != nil)
@@ -133,9 +153,9 @@ struct Root: View {
                     let anchor = triggers[target].map {
                         let rect = proxy[$0]
                         // Keep the whole draft visible, including multiline questions.
-                        if [.books,.scope,.actions,.models,.suggestions,.composerAdd].contains(target),
-                           let top = triggers[.books].map({ proxy[$0].minY - 9 }) {
-                            return CGRect(x:rect.minX,y:top,width:rect.width,height:proxy.size.height-top)
+                        if [.models,.suggestions,.composerAdd].contains(target),
+                           let top = triggers[.composerAdd].map({ proxy[$0].minY - 2 }) {
+                            return CGRect(x:rect.minX,y:top,width:target == .composerAdd ? 30 : rect.width,height:proxy.size.height-top)
                         }
                         return rect
                     }
@@ -173,12 +193,12 @@ struct Root: View {
         GeometryReader { proxy in
             let detail = desk.panel != nil
             let layout = WorkspaceLayout(width:proxy.size.width,desk:desk)
-            let sidebar = desk.showSources && layout.fitsSidebar
+            let sidebar = desk.showSidebar && layout.fitsSidebar
             let width = layout.inspector
             let full = desk.large && detail
             HStack(spacing:0) {
                 if sidebar {
-                    SourcesPane(desk:desk).frame(width:layout.sidebar)
+                    NotebookSidebar(desk:desk).frame(width:layout.sidebar)
                         .transition(.move(edge:.leading).combined(with:.opacity))
                 }
                 HStack(spacing:0) {
@@ -186,18 +206,18 @@ struct Root: View {
                         VStack(spacing:0) {
                             header(inset:!sidebar,canToggle:layout.fitsSidebar)
                             if inlineError { feedback.padding(.horizontal,16).padding(.vertical,8) }
-                            Conversation(desk:desk,windowHeight:proxy.size.height)
+                            Conversation(desk:desk,windowHeight:proxy.size.height).id(desk.book.chatID)
                         }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color.paper)
                     }
-                    if detail {
+                    if detail || desk.drawer != nil {
                         if !full { InspectorDivider(width:width,range:layout.widthRange,preferred:$desk.inspectorWidth).zIndex(1) }
-                        DetailPanel(desk:desk,inset:full && !sidebar)
+                        Group {
+                            if detail { DetailPanel(desk:desk,inset:full && !sidebar) }
+                            else if desk.drawer == .sources { SourcesPanel(desk:desk) }
+                            else { Studio(desk:desk) }
+                        }
                             .frame(width:full ? nil : width).frame(maxWidth:full ? .infinity:nil,maxHeight:.infinity)
                             .background(Color.soft)
-                            .transition(.move(edge:.trailing).combined(with:.opacity))
-                    } else if desk.showStudio {
-                        Rule(vertical:true)
-                        Studio(desk:desk).frame(width:layout.studio).background(Color.soft)
                             .transition(.move(edge:.trailing).combined(with:.opacity))
                     }
                 }
@@ -206,23 +226,43 @@ struct Root: View {
         }
     }
     func header(inset: Bool,canToggle: Bool) -> some View {
-        HStack(spacing:5) {
-            if inset && canToggle {
-                IconButton("sidebar.left","Show sidebar") { desk.showSources = true }
-                    .padding(.leading,desk.isFullScreen ? 4:0)
-            }
+        HStack(spacing:3) {
             if inset {
-                IconButton("magnifyingglass","Search notebook  ⌘K") { desk.fly = .search }
-                IconButton("square.and.pencil","New note  ⇧⌘N") { desk.show(.note(nil)) }
-                if !desk.book.turns.isEmpty {
-                    IconButton("plus.bubble","New chat  ⌘T") { desk.startChat() }.disabled(desk.busy)
+                IconButton("sidebar.left","Show sidebar  ⌘1") {
+                    if canToggle { desk.showSidebar = true } else { desk.revealSidebar() }
                 }
+                IconButton("square.and.pencil","New chat  ⌘T") { desk.startChat() }.disabled(desk.busy)
             }
-            Spacer(minLength:4)
-            if !desk.showStudio || desk.panel != nil {
-                IconButton("sidebar.right","Studio  ⌘2",tint:.ink) { desk.toggleStudio() }
+            Button { desk.openFly(.books) } label: {
+                HStack(spacing:6) {
+                    Text(desk.book.title).lineLimit(1).truncationMode(.middle).font(.heading)
+                    Image(systemName:"chevron.down").font(.system(size:10,weight:.medium)).foregroundStyle(Color.muted)
+                }.padding(.horizontal,7).frame(height:30)
+            }.buttonStyle(HoverStyle()).trigger(.books).disabled(desk.busy).help("Switch notebooks")
+            IconButton("ellipsis","Notebook actions") { desk.openFly(.actions) }.trigger(.actions)
+            Spacer(minLength:0)
+            ViewThatFits(in:.horizontal) {
+                panelButtons(labels:true).fixedSize()
+                panelButtons(labels:false).fixedSize()
             }
-        }.padding(.leading,inset && !desk.isFullScreen ? WindowMetrics.controlsInset : WindowMetrics.leading).padding(.trailing,19).frame(height:WindowMetrics.header).background(WindowDragGestureView())
+        }.padding(.leading,inset && !desk.isFullScreen ? WindowMetrics.controlsInset : 10).padding(.trailing,12)
+            .frame(height:WindowMetrics.header).background(WindowDragGestureView())
+    }
+
+    func panelButtons(labels: Bool) -> some View {
+        HStack(spacing:3) {
+            ForEach([Drawer.sources,.studio],id:\.self) { target in
+                Button { desk.toggleDrawer(target) } label: {
+                    HStack(spacing:6) {
+                        Image(systemName:target == .sources ? "doc.on.doc":"square.grid.2x2")
+                        if labels { Text(target.rawValue) }
+                    }.font(.control).foregroundStyle(desk.drawer == target ? Color.ink:Color.muted)
+                        .padding(.horizontal,9).frame(height:30)
+                }.selectedRow(desk.drawer == target).buttonStyle(HoverStyle())
+                    .accessibilityAddTraits(desk.drawer == target ? .isSelected:[])
+                    .help(target.rawValue + (target == .sources ? "  ⌘3":"  ⌘2")).accessibilityLabel(target.rawValue)
+            }
+        }
     }
     @ViewBuilder var feedback: some View {
         if let error = desk.savingError ?? desk.error {

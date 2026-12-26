@@ -1,4 +1,10 @@
-# Developer ID distribution
+# Publishing Whichbit
+
+The public build is ad hoc signed and unnotarized. Update scripts/Info.plist, the Settings fallback, gallery, README, changelog and website together. Run the [test suite](../TESTING.md) and refresh [desktop captures](../website/README.md). Use `scripts/distribute` to build the disk image and checksum.
+
+Push the reviewed commit and check CI. Publish the version tag against that commit with the DMG and its matching .sha256 file. Download both from the public URLs, compare to the build, run `shasum -a 256 -c` with the checksum filename and `hdiutil verify` with the DMG filename. Mount read-only and check the app version, architecture, signature and Applications link. Deploy the website and check its links and images.
+
+## Optional Developer ID distribution
 
 Use an Apple silicon Mac with Xcode, uv and an active Apple Developer Program team. For a new release, bump the marketing version and build number in scripts/Info.plist. Build from a reviewed checkout with a clean Ollama cache so the packaging script verifies the pinned archive. Run `scripts/swift test` first.
 

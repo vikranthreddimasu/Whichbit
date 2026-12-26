@@ -20,22 +20,27 @@ extension Format {
     }
 }
 struct Studio: View {
-    let desk: Desk
+    @Bindable var desk: Desk
     var body: some View {
         VStack(spacing:0) {
             HStack {
                 Text("Studio").font(.heading)
                 Spacer()
-                IconButton("xmark","Close Studio") { desk.showStudio = false }
-            }.padding(.leading,20).padding(.trailing,10).frame(height:WindowMetrics.header)
+                IconButton("xmark","Close Studio") { desk.dismissDrawer() }
+            }.padding(.leading,20).padding(.trailing,10).frame(height:WindowMetrics.header).background(WindowDragGestureView())
             ChoiceBar(options:["Create","Saved"],selected:Binding(get:{ desk.studioNotes ? "Saved":"Create" },set:{ desk.studioNotes = $0 == "Saved" }))
                 .padding(.horizontal,15).padding(.vertical,5)
+            if desk.studioNotes && (desk.book.outputs.count > 6 || !desk.savedFilter.isEmpty) {
+                Entry(prompt:"Find saved work",text:$desk.savedFilter,icon:"magnifyingglass").padding(.horizontal,15).padding(.vertical,4)
+            }
             ScrollView {
-                LazyVStack(alignment:.leading,spacing:0) {
+                LazyVStack(alignment:.leading,spacing:2) {
                     if desk.studioNotes {
                         SideRow(symbol:"plus",name:"New note") { desk.show(.note(nil)) }
                         if desk.book.outputs.isEmpty { EmptyLabel(icon:"bookmark",title:"No saved work",detail:"Save an answer or create something from your sources.") }
-                        ForEach(desk.book.outputs) { output in
+                        let saved = desk.book.outputs.filter { desk.savedFilter.trimmed.isEmpty || $0.title.localizedCaseInsensitiveContains(desk.savedFilter.trimmed) || $0.format.rawValue.localizedCaseInsensitiveContains(desk.savedFilter.trimmed) }
+                        if saved.isEmpty && !desk.book.outputs.isEmpty { Text("No matching items").muted().padding(10) }
+                        ForEach(saved) { output in
                             Button { desk.show(.output(output.id)) } label: {
                                 HStack(spacing:10) {
                                     Image(systemName:output.format.symbol).foregroundStyle(Color.muted).frame(width:20)
@@ -56,7 +61,7 @@ struct Studio: View {
                         }
                     }
                 }.padding(.horizontal,10).padding(.bottom,12)
-            }
+            }.id(desk.studioNotes)
         }
     }
     func group(_ format: Format) -> String? {
@@ -186,10 +191,15 @@ struct Viewer: View {
                         }
                     }
                     HStack(spacing:6) {
-                        if !output.model.isEmpty { Text(output.model); Text("·") }
-                        Text(output.date.formatted(date:.abbreviated,time:.omitted))
+                        Text(output.format.rawValue).fixedSize()
+                        if !output.model.isEmpty {
+                            Text("·")
+                            Text(ModelChoice.title(for:output.model)).lineLimit(1).truncationMode(.middle)
+                        }
+                        Text("·")
+                        Text(output.date.formatted(date:.abbreviated,time:.omitted)).fixedSize()
                         if !output.prompt.isEmpty { Text("·"); Text(output.prompt).lineLimit(1).help(output.prompt) }
-                    }.muted()
+                    }.muted().lineLimit(1)
                 }.padding(.horizontal,20).padding(.top,10).padding(.bottom,18)
                 if output.format == .audio { player.padding(.horizontal,20).padding(.bottom,15) }
                 if isNote && editing {
@@ -222,7 +232,7 @@ struct Viewer: View {
             } else if output.format == .quiz {
                 Text("\(score) of \(answers.count) correct").muted().lineLimit(1)
                 IconButton("arrow.counterclockwise","Reset quiz") { answers = [:]; index = 0 }
-            } else { IconButton("doc.on.doc","Copy Markdown") { desk.copy(output.markdown) } }
+            } else { CopyButton(desk:desk,title:"Copy Markdown") { output.markdown } }
         }.padding(.vertical,12).padding(.horizontal,13)
     }
     var player: some View {
@@ -331,7 +341,7 @@ struct Viewer: View {
     func cite(_ item: Item) -> some View {
         Button { ref = item.citation } label: {
             Text("\(item.citation)").font(.captionUI).frame(minWidth:22,minHeight:22).background(Color.track,in:.circle)
-        }.buttonStyle(HoverStyle(corner:11)).help("View passage \(item.citation)")
+        }.buttonStyle(HoverStyle(corner:11)).accessibilityLabel("View passage \(item.citation)").help("View passage \(item.citation)")
     }
     var topicMap: some View {
         VStack(alignment:.leading,spacing:12) {

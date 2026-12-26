@@ -25,14 +25,13 @@ struct Conversation: View {
             if empty { welcome }
             else { chatLog }
             if !empty || (desk.error == nil && desk.savingError == nil) { progress }
-            VStack(spacing:-12) {
-                contextBar.padding(.horizontal,14)
-                composer
-            }.chatColumn().padding(.top,12).padding(.bottom,18)
+            composer.background(Color.clear.trigger(.composerAdd)).chatColumn().padding(.top,12).padding(.bottom,18)
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity)
         .onChange(of:desk.fly == nil) { _,closed in if !closed { desk.jump = nil } }
-        .onChange(of:desk.focusRequest) { focused = true }
+        .onChange(of:desk.focusRequest,initial:true) { _,request in
+            if request > 0 && desk.fly == nil && desk.panel == nil { focused = true }
+        }
     }
 
     private var welcome: some View {
@@ -50,26 +49,7 @@ struct Conversation: View {
                         if book.selected.isEmpty {
                             Text(book.sources.isEmpty ? "Add your first source" : "Choose sources to explore")
                         } else {
-                            ViewThatFits(in:.horizontal) {
-                                HStack(spacing:size * 0.26) {
-                                    Text("What should we explore in")
-                                    Button { desk.openFly(.welcomeBooks) } label: {
-                                        Text(book.title + "?")
-                                            .overlay(alignment:.bottom) {
-                                                Canvas { context, size in
-                                                    var line = Path()
-                                                    line.move(to:CGPoint(x:0,y:0.5))
-                                                    line.addLine(to:CGPoint(x:size.width,y:0.5))
-                                                    context.stroke(line,with:.color(.faint),
-                                                        style:StrokeStyle(lineWidth:0.8,lineCap:.round,dash:[0.4,1.8]))
-                                                }.frame(height:1).allowsHitTesting(false)
-                                            }
-                                    }.buttonStyle(.plain).help("Switch notebooks")
-                                        .accessibilityLabel("Switch notebooks, " + book.title)
-                                        .trigger(.welcomeBooks).disabled(desk.busy)
-                                }.fixedSize()
-                                Text("What would you like to explore?")
-                            }
+                            Text("What would you like to explore?")
                         }
                     }.font(.workspace(size)).tracking(0.22)
                         .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.85)
@@ -86,28 +66,6 @@ struct Conversation: View {
             }.padding(.horizontal,16).frame(width:area.size.width,height:area.size.height)
                 .offset(y:-min(10,max(0,(area.size.height-380)*0.025)))
         }
-    }
-
-    private var contextBar: some View {
-        HStack(spacing:12) {
-            Button { desk.openFly(.books) } label: {
-                HStack(spacing:7) {
-                    Image(systemName:"book.closed")
-                    Text(book.title).lineLimit(1).truncationMode(.middle)
-                }.padding(.horizontal,7).frame(height:30)
-            }.buttonStyle(HoverStyle()).trigger(.books).disabled(desk.busy)
-                .help(book.example ? "Switch notebooks · Fictional field study" : "Switch notebooks")
-            Button { desk.openFly(.scope) } label: {
-                HStack(spacing:7) {
-                    Image(systemName:"doc.on.doc")
-                    Text(verbatim:scopeLabel)
-                }.padding(.horizontal,7).frame(height:30).fixedSize()
-            }.buttonStyle(HoverStyle()).trigger(.scope).help("Choose sources for answers")
-            IconButton("ellipsis","Notebook actions") { desk.openFly(.actions) }.trigger(.actions)
-            Spacer(minLength:0)
-        }.padding(.horizontal,10).frame(height:44).padding(.bottom,12)
-            .font(.workspace(14.5)).tracking(0.2).foregroundStyle(Color.ink)
-            .background(Color.contextBar,in:.rect(cornerRadius:18))
     }
 
     private var scopeLabel: String {
@@ -180,15 +138,19 @@ struct Conversation: View {
             HStack(spacing:6) {
                 Button { desk.openFly(.composerAdd) } label: {
                     Image(systemName:"plus").font(.system(size:16)).frame(width:30,height:30)
-                }.buttonStyle(HoverStyle(corner:15)).trigger(.composerAdd).disabled(desk.busy)
+                }.buttonStyle(HoverStyle(corner:15)).disabled(desk.busy)
                     .help("Add sources  ⌘I").accessibilityLabel("Add sources")
+                if !book.sources.isEmpty {
+                    Button { desk.toggleDrawer(.sources) } label: {
+                        Text(verbatim:scopeLabel).lineLimit(1).padding(.horizontal,6).frame(height:30)
+                    }.selectedRow(desk.drawer == .sources).buttonStyle(HoverStyle()).foregroundStyle(Color.muted).help("Choose sources for all chats")
+                }
                 if showSuggestions && !book.selected.isEmpty && desk.question.isEmpty {
                     Button { desk.openFly(.suggestions) } label: {
                         HStack(spacing:5) {
-                            Text("Suggestions").lineLimit(1)
-                            Image(systemName:"chevron.down").font(.system(size:10))
+                            Image(systemName:"lightbulb").frame(width:18)
                         }.foregroundStyle(Color.muted).padding(.horizontal,6).frame(height:30)
-                    }.buttonStyle(HoverStyle()).trigger(.suggestions).disabled(desk.busy)
+                    }.buttonStyle(HoverStyle()).trigger(.suggestions).help("Suggested questions").accessibilityLabel("Suggested questions").disabled(desk.busy)
                 }
                 Spacer(minLength:2)
                 if desk.engine.ready {
@@ -200,7 +162,7 @@ struct Conversation: View {
                         }.foregroundStyle(Color.ink).padding(.horizontal,7).frame(height:30)
                     }.selectedRow(desk.fly == .models).buttonStyle(HoverStyle()).trigger(.models).disabled(desk.busy).help("Choose a local model")
                 } else {
-                    Button(desk.engine.checking ? "Connecting…" : desk.engine.transfer != nil ? "View progress" : "Set up model") { desk.settings(.models) }.buttonStyle(.plain).foregroundStyle(Color.muted).disabled(desk.engine.checking)
+                    Button(desk.engine.checking ? "Connecting…" : desk.engine.transfer != nil ? "View progress" : "Set up model") { desk.settings(.models) }.buttonStyle(HoverStyle()).foregroundStyle(Color.muted).disabled(desk.engine.checking)
                 }
                 Button { if desk.busy { desk.job?.cancel() } else { send() } } label: {
                     Image(systemName:desk.busy ? "stop.fill":"arrow.up").font(.system(size:desk.busy ? 11:16,weight:.semibold))
@@ -214,7 +176,7 @@ struct Conversation: View {
                 .onTapGesture { focused = true }
                 .shadow(color:.black.opacity(0.055),radius:9,y:3)
                 .shadow(color:.black.opacity(0.04),radius:2,y:1)
-        }.overlay(RoundedRectangle(cornerRadius:23).strokeBorder(focused ? Color.muted.opacity(0.33):Color.fieldLine).allowsHitTesting(false))
+        }.overlay(RoundedRectangle(cornerRadius:23).strokeBorder(focused ? Color.muted.opacity(0.68):Color.fieldLine).allowsHitTesting(false))
     }
     var canSend: Bool { !desk.question.trimmed.isEmpty && !book.selected.isEmpty }
     func send() { if !desk.busy && desk.fly == nil && canSend { desk.generate(focus:desk.question) } }
@@ -279,7 +241,7 @@ struct Answer: View {
     @AppStorage("readingSize") private var readingSize = "Default"
     var body: some View {
         VStack(alignment:.leading,spacing:11) {
-            HStack(spacing:6) { Image(systemName:"cpu"); Text(turn.model) }.font(.captionUI).foregroundStyle(Color.muted)
+            HStack(spacing:6) { Image(systemName:"cpu"); Text(ModelChoice.title(for:turn.model)) }.font(.captionUI).foregroundStyle(Color.muted)
             Text(References.format(turn.answer,count:turn.evidence.count,selected:desk.activeCitation(for:turn.id))).tint(Color.emphasis).font(.reading(readingSize)).lineSpacing(5).textSelection(.enabled)
                 .environment(\.openURL,OpenURLAction { url in
                     guard url.scheme == "folio", let n = Int(url.lastPathComponent), n > 0, n <= turn.evidence.count else { return .discarded }
@@ -287,15 +249,17 @@ struct Answer: View {
                 })
             if turn.cited.isEmpty { Text("No valid citations. Verify this answer against the retrieved passages.").font(.caption).foregroundStyle(.orange) }
             HStack {
+                if !turn.evidence.isEmpty {
                 Button { desk.show(.passages(turn.evidence,turn.cited.first ?? 1,turn.id)) } label: {
                     Label("Passages (\(turn.evidence.count))",systemImage:"text.quote")
                         .padding(.horizontal,6).frame(height:28)
                 }.buttonStyle(HoverStyle()).font(.small)
+                }
                 Spacer()
                 Button { desk.show(.note(turn)) } label: {
                     Label("Save to notes",systemImage:"bookmark").padding(.horizontal,6).frame(height:28)
                 }.buttonStyle(HoverStyle()).font(.small).help("Save to notes")
-                IconButton("doc.on.doc","Copy with sources") { desk.copy(References.markdown(turn.answer,turn.evidence)) }
+                CopyButton(desk:desk,title:"Copy with sources") { References.markdown(turn.answer,turn.evidence) }
                 IconButton("arrow.clockwise","Ask again") { desk.generate(focus:turn.question) }.disabled(desk.busy)
             }.foregroundStyle(Color.muted)
         }

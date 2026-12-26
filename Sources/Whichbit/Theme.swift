@@ -10,7 +10,6 @@ extension Color {
         })
     }
     static let navigation = pair(0x363638,0xcccccc)
-    static let contextBar = pair(0xf1f1f2,0x222222)
     static let watermark = pair(0xacadaf,0x585858)
     static let paper = pair(0xffffff,0x111111)
     static let panel = pair(0xf2f2f3,0x171717)
@@ -55,7 +54,7 @@ extension Font {
 extension View {
     func box(_ color: Color = .paper, radius: CGFloat = 10, focused: Bool = false) -> some View {
         background(color,in:.rect(cornerRadius:radius))
-            .overlay(RoundedRectangle(cornerRadius:radius).strokeBorder(focused ? Color.faint.opacity(0.68) : Color.edge).allowsHitTesting(false))
+            .overlay(RoundedRectangle(cornerRadius:radius).strokeBorder(focused ? Color.muted.opacity(0.8) : Color.edge).allowsHitTesting(false))
     }
     func elevated(radius: CGFloat = 15) -> some View {
         background {
@@ -185,11 +184,10 @@ struct Entry: View {
             if let icon { Image(systemName:icon).foregroundStyle(Color.muted) }
             TextField(prompt,text:$text,prompt:Text("")).textFieldStyle(.plain).focused($focus)
                 .fieldHint(prompt,empty:text.isEmpty).accessibilityLabel(prompt).onSubmit(submit)
-            if !text.isEmpty {
-                Button { text = ""; focus = true } label: {
-                    Image(systemName:"xmark.circle.fill").foregroundStyle(Color.faint)
-                }.buttonStyle(.plain).accessibilityLabel("Clear")
-            }
+            Button { text = ""; focus = true } label: {
+                    Image(systemName:"xmark.circle.fill").foregroundStyle(Color.faint).frame(width:22,height:24)
+            }.buttonStyle(HoverStyle(corner:6)).accessibilityLabel("Clear " + prompt)
+                .opacity(text.isEmpty ? 0:1).disabled(text.isEmpty).accessibilityHidden(text.isEmpty)
         }.font(.ui).padding(.horizontal,11).frame(height:36)
             .box(.paper,radius:9,focused:focus).task { if autofocus { await Task.yield(); focus = true } }
     }
@@ -202,31 +200,36 @@ struct WritingArea: View {
     @FocusState var focus: Bool
     var body: some View {
         ZStack(alignment:.topLeading) {
-            TextEditor(text:$text).scrollContentBackground(.hidden).focused($focus)
+            TextEditor(text:$text).accessibilityLabel(prompt).scrollContentBackground(.hidden).focused($focus)
                 .padding(.vertical,10).padding(.horizontal,7)
-            if text.isEmpty { Text(prompt).foregroundStyle(Color.faint).padding(.horizontal,12).padding(.vertical,10).allowsHitTesting(false) }
+            if text.isEmpty { Text(prompt).foregroundStyle(Color.faint).padding(.horizontal,12).padding(.vertical,10).allowsHitTesting(false).accessibilityHidden(true) }
         }.font(plain ? .reading:.ui).lineSpacing(4)
-            .box(plain ? .paper:.soft,focused:focus && !plain)
+            .box(plain ? .paper:.soft,focused:focus)
             .task { if autofocus { await Task.yield(); focus = true } }
     }
 }
 struct ChoiceBar: View {
+    @Namespace private var track
+    @Environment(\.accessibilityReduceMotion) private var reduced
     let options: [String]
     @Binding var selected: String
     var body: some View {
         HStack(spacing:2) {
             ForEach(options,id:\.self) { option in
                 Button { selected = option } label: {
-                    Text(option).font(.captionUI).foregroundStyle(option == selected ? Color.ink:.muted)
+                    Text(option).font(.captionUI).lineLimit(1).minimumScaleFactor(0.9).foregroundStyle(option == selected ? Color.ink:.muted)
                         .frame(maxWidth:.infinity).frame(height:27)
                         .background {
                             if selected == option {
-                                RoundedRectangle(cornerRadius:7).fill(Color.segment).shadow(color:.black.opacity(0.09),radius:2,y:1)
+                                RoundedRectangle(cornerRadius:7).fill(Color.segment)
+                                    .shadow(color:.black.opacity(0.09),radius:2,y:1)
+                                    .matchedGeometryEffect(id:"selection",in:track)
                             }
                         }
                 }.buttonStyle(HoverStyle()).accessibilityAddTraits(option == selected ? .isSelected : [])
             }
         }.padding(3).background(Color.track,in:.rect(cornerRadius:10))
+            .animation(reduced ? nil:.easeInOut(duration:0.16),value:selected)
     }
 }
 struct EmptyLabel: View {
@@ -253,7 +256,7 @@ struct SideRow: View {
                 Image(systemName:symbol).font(.system(size:14)).frame(width:19).foregroundStyle(Color.ink.opacity(0.82))
                 Text(name).font(selected ? .ui.weight(.medium):.ui).lineLimit(1)
                 Spacer(minLength:0)
-                if !key.isEmpty { Text(key).foregroundStyle(Color.faint).font(.system(size:12)) }
+                if !key.isEmpty { Text(key).foregroundStyle(Color.faint).font(.system(size:12)).lineLimit(1).monospacedDigit() }
             }.padding(.horizontal,10).frame(height:32).selectedRow(selected)
         }.buttonStyle(HoverStyle()).accessibilityAddTraits(selected ? .isSelected:[])
     }
@@ -261,5 +264,82 @@ struct SideRow: View {
 extension Font {
     static func reading(_ size: String) -> Font {
         .system(size:size == "Small" ? 13 : size == "Large" ? 17 : 14.5)
+    }
+}
+
+// The accessory owns the same space at rest, on hover and under keyboard focus.
+struct RowAccessory: View {
+    let pinned: Bool
+    let visible: Bool
+    let symbol: String
+    let title: String
+    let action: () -> Void
+    @FocusState private var focused: Bool
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    var body: some View {
+        let reveal = (visible && enabled) || focused
+        ZStack {
+            if pinned {
+                Image(systemName:"pin.fill").font(.system(size:11)).foregroundStyle(Color.faint)
+                    .opacity(reveal ? 0:1).accessibilityHidden(true)
+            }
+            IconButton(symbol,title,action:action)
+                .focused($focused).opacity(reveal ? 1:0.001)
+                .allowsHitTesting(reveal)
+        }.frame(width:28,height:28)
+            .animation(reduced ? nil:.easeOut(duration:0.10),value:reveal)
+    }
+}
+
+struct RowPressStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.contentShape(Rectangle())
+            .opacity(!enabled ? 0.55 : configuration.isPressed ? 0.65:1)
+    }
+}
+
+extension View {
+    func navigationRow(selected: Bool,hovered: Bool) -> some View {
+        modifier(NavigationRowStyle(selected:selected,hovered:hovered))
+    }
+}
+
+private struct NavigationRowStyle: ViewModifier {
+    let selected: Bool
+    let hovered: Bool
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    func body(content: Content) -> some View {
+        content.background {
+            RoundedRectangle(cornerRadius:8)
+                .fill(selected ? Color.activeRow : hovered && enabled ? Color.ink.opacity(0.055):.clear)
+                .animation(reduced ? nil:.easeOut(duration:0.10),value:hovered)
+        }.contentShape(Rectangle())
+    }
+}
+
+struct CopyButton: View {
+    let desk: Desk
+    let title: String
+    let text: () -> String
+    @State private var confirmation = 0
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    var body: some View {
+        let copied = confirmation != 0
+        IconButton(copied ? "checkmark":"doc.on.doc",copied ? "Copied":title,tint:copied ? .good:.muted) {
+            guard desk.copy(text(),inline:true) else { confirmation = 0; return }
+            confirmation += 1
+            AccessibilityNotification.Announcement("Copied").post()
+        }
+        .contentTransition(reduced ? .identity:.symbolEffect(.replace))
+        .animation(reduced ? nil:.easeOut(duration:0.14),value:copied)
+        .task(id:confirmation) {
+            guard copied else { return }
+            do { try await Task.sleep(for:.milliseconds(1350)) } catch { return }
+            confirmation = 0
+        }
     }
 }

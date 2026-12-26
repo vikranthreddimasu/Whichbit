@@ -78,7 +78,7 @@ struct ModelsPage: View {
                             if engine.models.count > 3 {
                                 Button(showAll ? "Show fewer" : "Show all (\(engine.models.count))") {
                                     expanded = nil; showAll.toggle()
-                                }.buttonStyle(.plain).font(.control).foregroundStyle(Color.create)
+                                }.buttonStyle(HoverStyle(corner:5)).font(.control).foregroundStyle(Color.create)
                             }
                         }
                         OptionGroup {
@@ -167,7 +167,7 @@ struct ModelsPage: View {
         case .downloading: "Keep Whichbit open. You can explore the notebook while your model downloads."
         case .complete: "Your model is ready. Try a question in the sample notebook."
         case .failed,.cancelled: "Retry the download or dismiss it to choose another model."
-        default: "Choose a task and we’ll suggest a model that runs on your Mac."
+        default: "Start with a local model. Each notebook shares its sources across chats."
         }
     }
 
@@ -295,7 +295,7 @@ struct ModelsPage: View {
         VStack(alignment:.leading,spacing:12) {
             browseButton
             customModel.id("custom-model")
-            Text("Whichbit estimates fit from a shortlist using your Mac’s memory and chat settings. Browsing and downloads contact Ollama. Your sources stay on this Mac.").muted().lineSpacing(3)
+            Text("Recommendations use your Mac’s memory and chat settings. Browsing and downloads contact Ollama.").muted().lineSpacing(3)
         }
     }
 

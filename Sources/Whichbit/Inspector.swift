@@ -17,7 +17,7 @@ struct DetailPanel: View {
     }
     private func toolbar(_ panel: Panel) -> some View {
         let passage = desk.outputPassage != nil
-        let parent = passage ? title(panel) : desk.showStudio ? "Studio" : nil
+        let parent = passage ? title(panel) : desk.drawer?.rawValue
         return HStack(spacing:3) {
             if let parent {
                 Button {
@@ -29,9 +29,12 @@ struct DetailPanel: View {
                         Text(parent).font(.control).lineLimit(1)
                     }.foregroundStyle(Color.muted).padding(.horizontal,6).frame(height:28)
                 }.buttonStyle(HoverStyle()).accessibilityLabel("Back to " + parent)
-                Text("/").font(.ui).foregroundStyle(Color.faint.opacity(0.65)).accessibilityHidden(true)
             }
-            Text(passage ? "Passages":title(panel)).font(.ui.weight(.semibold)).lineLimit(1).padding(.leading,parent == nil ? 8:4)
+            if parent == nil || passage {
+                Text(passage ? "Passages":title(panel)).font(.ui.weight(.semibold)).lineLimit(1).padding(.leading,8)
+            } else if case .passages = panel {
+                Text("Passages").font(.heading)
+            }
             Spacer(minLength:2)
             if case .source = panel {
                 IconButton("ellipsis","Source actions") { desk.openFly(.source) }.trigger(.source)
@@ -40,7 +43,7 @@ struct DetailPanel: View {
                 IconButton("ellipsis","Saved item actions") { desk.openFly(.output) }.trigger(.output)
             }
             IconButton(desk.large ? "arrow.down.right.and.arrow.up.left":"arrow.up.left.and.arrow.down.right",desk.large ? "Return to split view":"Expand") { desk.large.toggle() }
-            IconButton("xmark","Close panel") { desk.showStudio = false; desk.closePanel() }
+            IconButton("xmark","Close panel") { desk.dismissDrawer() }
         }.frame(height:WindowMetrics.header).padding(.leading,inset && !desk.isFullScreen ? WindowMetrics.controlsInset : WindowMetrics.leading).padding(.trailing,10).background(WindowDragGestureView())
     }
     func title(_ panel: Panel) -> String {
@@ -90,7 +93,7 @@ struct EditableTitle: View {
                     Text(title).font(.itemTitle).tracking(-0.35).multilineTextAlignment(.leading).lineLimit(3).fixedSize(horizontal:false,vertical:true)
                     Image(systemName:"pencil").foregroundStyle(Color.muted).opacity(hover ? 1:0)
                 }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
-            }.buttonStyle(.plain).onHover { hover = $0 }.help("Rename")
+            }.buttonStyle(RowPressStyle()).accessibilityHint("Rename title").onHover { hover = $0 }.help("Rename")
         }
     }
     func commit() {
@@ -235,13 +238,11 @@ struct Reader: View {
             Rule()
             HStack {
                 Button { desk.toggle(source) } label: {
-                    Label(source.selected ? "Included in chat":"Include in chat",systemImage:source.selected ? "checkmark.circle.fill":"circle")
+                    Label(source.selected ? "Included in all chats":"Use in all chats",systemImage:source.selected ? "checkmark.circle.fill":"circle")
                 }.buttonStyle(HoverStyle()).muted()
                 Spacer()
                 Action("Summarize","text.alignleft") {
-                    desk.select(source.id)
-                    desk.question = "Summarize " + source.title + " and identify its key evidence."
-                    if desk.engine.ready { desk.generate(focus:desk.question) } else { desk.settings(.models) }
+                    desk.generate(focus:"Summarize " + source.title + " and identify its key evidence.",only:source.id)
                 }.help("Ask about this source only").disabled(desk.busy)
             }.padding(.horizontal,16).padding(.vertical,12)
         }.task(id:source.id) { words = await Task.detached { source.words }.value }
@@ -315,9 +316,11 @@ struct PassageView: View {
                 HStack(spacing:3) {
                     Text("\(selected + 1) of \(refs.count)").monospacedDigit().muted()
                     Spacer()
-                    IconButton("doc.on.doc","Copy passage") { desk.copy(ref.text) }
+                    CopyButton(desk:desk,title:"Copy passage") { ref.text }.id(selected)
+                    if refs.count > 1 {
                     IconButton("chevron.left","Previous passage") { desk.focusPassage(selected) }.disabled(selected == 0)
                     IconButton("chevron.right","Next passage") { desk.focusPassage(selected + 2) }.disabled(selected + 1 == refs.count)
+                    }
                 }.padding(.leading,20).padding(.trailing,10).padding(.vertical,10)
             }
         }

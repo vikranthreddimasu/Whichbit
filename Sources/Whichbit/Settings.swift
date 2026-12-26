@@ -43,10 +43,10 @@ struct SettingsPage: View {
                         .onSubmit { if let first = results.first { select(first) } }
                     if !desk.settingsSearch.isEmpty {
                         Button { desk.settingsSearch = ""; searching = true } label: {
-                            Image(systemName:"xmark.circle.fill").foregroundStyle(Color.muted)
-                        }.buttonStyle(.plain).accessibilityLabel("Clear search")
+                            Image(systemName:"xmark.circle.fill").foregroundStyle(Color.muted).frame(width:24,height:24)
+                        }.buttonStyle(HoverStyle(corner:5)).accessibilityLabel("Clear search")
                     } else {
-                        Button("⌘F") { searching = true }.keyboardShortcut("f").buttonStyle(.plain)
+                        Button { searching = true } label: { Text("⌘F").frame(width:24,height:24) }.keyboardShortcut("f").buttonStyle(HoverStyle(corner:5))
                             .font(.captionUI).foregroundStyle(Color.faint).accessibilityLabel("Find a setting")
                     }
                 }.font(.small).padding(.horizontal,10).frame(height:32)
@@ -61,7 +61,7 @@ struct SettingsPage: View {
                 if desk.engine.transfer != nil && desk.pref != .models {
                     SideRow(symbol:"arrow.down.circle",name:desk.engine.isRemoving ? "Removing model" : "Downloading model",key:desk.engine.progress?.formatted(.percent.precision(.fractionLength(0))) ?? "") { select(.models) }
                 }
-                Text("Whichbit  " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.7.0"))
+                Text("Whichbit  " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.8.1"))
                     .muted().frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,10).padding(.bottom,18)
             }.padding(.horizontal,10).frame(width:240).background(Color.panel)
             Rule(vertical:true)
@@ -118,7 +118,7 @@ struct SettingsPage: View {
                 Spacer()
                 if appearance != "System" || readingSize != "Default" {
                     Button("Reset appearance and size") { appearance = "System"; readingSize = "Default" }
-                        .buttonStyle(.plain).foregroundStyle(Color.create).font(.control)
+                        .buttonStyle(HoverStyle(corner:5)).foregroundStyle(Color.create).font(.control)
                 }
             }
             HStack(spacing:16) {
@@ -187,7 +187,7 @@ struct SettingsPage: View {
             Text("Whichbit sends chat requests to Ollama on this Mac. Downloading a model or importing a link connects to the model registry or website. Removing a source keeps passages already saved in chats and Studio.").foregroundStyle(Color.muted).lineSpacing(4)
         }
     }
-    let shortcuts = [("New notebook","⌘ N"),("Open library","⌘ O"),("Search this notebook","⌘ K"),("Add sources","⌘ I"),("New note","⇧ ⌘ N"),("New chat","⌘ T"),("Toggle sidebar","⌘ 1"),("Toggle Studio","⌘ 2"),("Send message","Return"),("Insert a line break","⇧ Return"),("Stop generation","⌘ ."),("Export notebook","⇧ ⌘ E"),("Restore backup","⇧ ⌘ O"),("Settings","⌘ ,"),("Find a setting","⌘ F"),("Go back","⌘ ["),("Go forward","⌘ ]"),("Back or dismiss","Esc")]
+    let shortcuts = [("New notebook","⌘ N"),("Open library","⌘ O"),("Search all notebooks","⌘ K"),("Add sources","⌘ I"),("New note","⇧ ⌘ N"),("New chat","⌘ T"),("Previous chat","⇧ ⌘ ["),("Next chat","⇧ ⌘ ]"),("Pin or unpin chat","⌥ ⌘ P"),("Rename chat","⌥ ⌘ R"),("Toggle sidebar","⌘ 1"),("Toggle Studio","⌘ 2"),("Toggle Sources","⌘ 3"),("Send message","Return"),("Insert a line break","⇧ Return"),("Stop generation","⌘ ."),("Export notebook","⇧ ⌘ E"),("Restore backup","⇧ ⌘ O"),("Settings","⌘ ,"),("Keyboard shortcuts","⌘ /"),("Find a setting","⌘ F"),("Go back","⌘ ["),("Go forward","⌘ ]"),("Back or dismiss","Esc")]
 }
 
 private struct ThemePreview: View {
@@ -237,7 +237,7 @@ private struct ChatPreferences: View {
                 Spacer()
                 Button("Reset chat defaults") {
                     length = "Balanced"; layout = "Auto"; followUps = true; suggestions = true; engine.context = 8192
-                }.buttonStyle(.plain).foregroundStyle(Color.create).font(.control)
+                }.buttonStyle(HoverStyle(corner:5)).foregroundStyle(Color.create).font(.control)
                     .disabled(length == "Balanced" && layout == "Auto" && followUps && suggestions && engine.context == 8192)
             }
             OptionGroup {
@@ -256,7 +256,7 @@ private struct ChatPreferences: View {
                 SettingRow(title:"Show suggestions",detail:"Offer sample questions when the input is empty.") {
                     Toggle("Show suggestions",isOn:$suggestions).labelsHidden().toggleStyle(.switch).tint(Color.create)
                 }
-                SettingRow(title:"Use recent messages",detail:"Include up to two previous exchanges for follow-ups. Facts still come from selected sources.") {
+                SettingRow(title:"Use recent messages",detail:"Use up to two earlier exchanges from this chat for follow-up questions.") {
                     Toggle("Use recent messages",isOn:$followUps).labelsHidden().toggleStyle(.switch).tint(Color.create)
                 }
                 SettingRow(title:"Context window",detail:"Larger windows fit more passages in chat and Studio but use more memory. Start with 8K tokens.") {
@@ -323,10 +323,11 @@ struct LibraryPage: View {
                             ForEach(results) { book in
                                 Button { desk.switchTo(book) } label: {
                                     HStack(spacing:14) {
-                                        Image(systemName:"book.closed").font(.system(size:17)).foregroundStyle(Color.muted).frame(width:26)
+                                        Image(systemName:book.pinned == true ? "pin.fill":"folder").font(.system(size:17)).foregroundStyle(Color.muted).frame(width:26)
                                         VStack(alignment:.leading,spacing:5) {
                                             Text(book.title).font(.heading).lineLimit(1)
-                                            Text("\(book.sources.count) " + (book.sources.count == 1 ? "source":"sources") + " · \(book.outputs.count) saved").muted()
+                                            let count = (book.history?.count ?? 0) + (book.currentChat.isBlank ? 0 : 1)
+                                            Text("\(count) " + (count == 1 ? "chat":"chats") + " · \(book.sources.count) " + (book.sources.count == 1 ? "source":"sources") + " · \(book.outputs.count) saved").muted()
                                         }
                                         Spacer()
                                         if book.id == desk.book.id { Text("Current").muted() }

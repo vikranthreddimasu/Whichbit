@@ -30,7 +30,7 @@ import SwiftUI
     desk.toggleStudio()
     desk.show(.generate(.cards))
     desk.closePanel()
-    #expect(desk.showStudio)
+    #expect(desk.drawer == .studio)
     desk.openLibrary()
     desk.settings()
     desk.back()
@@ -99,66 +99,94 @@ import SwiftUI
         desk.readingHistory = ReadingHistory()
         desk.page = .notebook
         desk.panel = nil
-        desk.showStudio = false
+        desk.drawer = nil
         desk.engine.online = true
         desk.engine.models = [LocalModel(name:"gemma4:12b",size:8021618699)]
         desk.engine.model = "gemma4:12b"
         if ProcessInfo.processInfo.environment["WHICHBIT_WEBSITE"] == "1" {
-            desk.settingUp = true
-            desk.engine.models = []
-            try await capture("first-run",width:965,height:620)
-            desk.explorer.goal = .compare
-            try await capture("first-compare",width:1260,height:806)
-            desk.engine.activity = .downloading("gpt-oss:20b")
-            desk.engine.status = "Current file · 3 GB of 13.79 GB"
-            desk.engine.progress = 0.22
-            try await capture("first-download",width:965,height:620)
-            desk.engine.activity = nil
-            desk.engine.progress = nil
-            desk.engine.status = ""
-            desk.explorer.goal = .everyday
+            // A fictional field study, rendered by the production workspace at desktop size.
             desk.settingUp = false
-            guard dark else { continue }
-            desk.engine.models = [LocalModel(name:"gemma4:12b",size:8021618699)]
             desk.isFullScreen = true
-            desk.inspectorWidth = 460
+            desk.inspectorWidth = 410
+            desk.others = ["Coastal restoration", "Field methods", "Watershed survey", "Wildlife corridors"].map { Notebook(title:$0) }
+            desk.book.chatName = "Fog and soil moisture"
+            func exchange(_ question:String,_ answer:String) -> Turn {
+                Turn(question:question,answer:answer,model:"gemma4:12b",evidence:refs)
+            }
+            desk.book.history = [
+                ConversationLog(turns:[exchange("What happens in spring?", "Volunteers will count surviving sprouts and repeat the survey [5].")],name:"Spring survey plan",pinned:true),
+                ConversationLog(turns:[exchange("How do I identify sprouts?", "Look for a connection to the stump [3].")],name:"Seedlings or sprouts?"),
+                ConversationLog(turns:[exchange("Where did the team find ferns?", "Old branches hold soil where leatherleaf ferns grow [1].")],name:"Life in the canopy"),
+                ConversationLog(turns:[exchange("Were plots random?", "The team chose accessible plots [4].")],name:"Sampling limitations")
+            ]
             desk.book.turns = [
-                Turn(question:"Where did the team find ferns?",answer:"High in the old redwoods. Fallen needles collect in the forks of their branches, forming small pockets of soil where leatherleaf ferns grow [1].",model:"gemma4:12b",evidence:refs),
+                exchange("What did the team notice on foggy mornings?", "At Elk Ridge, the understory stayed damp until noon on foggy days. On two clear mornings, the top layer of litter was already dry by nine [2]."),
                 turn,
-                Turn(question:"Was the clearing wet too?",answer:"The gauge in the clearing stayed dry. Both gauges were out for the same week in July, so the team could compare them directly [2].",model:"gemma4:12b",evidence:refs)
+                exchange("Could the difference be rainfall?", "The gauge in the clearing stayed dry that same week. That makes fog drip a plausible explanation for the water under the trees [2]."),
+                exchange("What should we measure next?", "Compare the sheltered grove with the **exposed ridge**. The team already plans to add a second set of gauges there [5].\n\nRepeat the measurements across seasons. A single week in July can’t tell us how much water the forest receives in a year [2].")
             ]
             func desktop(_ name:String) async throws {
                 try await capture(name,width:1920,height:1080)
             }
+            try await desktop("chats")
+            desk.drawer = .sources
+            try await desktop("sources")
             desk.show(.passages(refs,2,turn.id))
             try await desktop("citations")
             desk.closePanel()
-            desk.showStudio = true
+            desk.drawer = .studio
             try await desktop("studio")
+            desk.show(.output(sample.outputs[1].id))
+            try await desktop("briefing")
             desk.show(.output(sample.outputs[0].id))
             try await desktop("Flashcards")
             desk.closePanel()
-            desk.engine.models = []
+            desk.explorer.goal = .compare
             desk.settings(.models)
             try await desktop("setup")
             continue
         }
+        desk.settingUp = true
+        desk.engine.models = []
+        try await capture("first-run",width:965,height:620)
+        desk.settingUp = false
+        desk.engine.models = [LocalModel(name:"gemma4:12b",size:8021618699)]
+        desk.others = [Notebook(title:"Coastal restoration"),Notebook(title:"Field methods"),Notebook(title:"Watershed study")]
+        let pinned = ConversationLog(turns:[turn],name:"Fog and rainfall",pinned:true)
+        desk.book.history = [pinned,ConversationLog(turns:[turn],name:"Canopy observations")]
         try await capture("home",width:1270,height:865)
+        desk.fly = .chat(ChatRowID(notebook:desk.book.id,chat:pinned.id))
+        try await capture("chat-menu")
+        desk.fly = nil
+        desk.drawer = .sources
+        try await capture("sources",width:1340,height:805)
+        try await capture("selection",width:965,height:620)
+        let small = desk.book
+        let others = desk.others
+        desk.others += (1...32).map { Notebook(title:"Survey site " + String($0)) }
+        desk.book.history = [pinned] + (1...100).map { ConversationLog(turns:[turn],name:"Field observations in the eastern plot, week " + String($0)) }
+        desk.book.sources += (1...1000).map { Source(title:"Weather station " + String($0),kind:"CSV",pages:[],selected:$0.isMultiple(of:3)) }
+        desk.sourceFilter = "station 1"
+        try await capture("large-library",width:1450,height:860)
+        desk.sourceFilter = ""
+        desk.book = small
+        desk.others = others
+        desk.drawer = nil
         desk.isFullScreen = true
         try await capture("desktop",width:1920,height:1080)
-        desk.fly = .welcomeBooks
+        desk.fly = .books
         try await capture("welcome-switcher",width:1920,height:1080)
         desk.fly = nil
         desk.isFullScreen = false
         try await capture("compact",width:965,height:620)
-        desk.showSources = false
+        desk.showSidebar = false
         try await capture("focus",width:1120,height:760)
-        desk.showSources = true
+        desk.showSidebar = true
         desk.book.title = "Preliminary research on fog, drought and coastal forest resilience"
         desk.select(UUID())
-        desk.showStudio = true
+        desk.drawer = .studio
         try await capture("no-selection",width:985,height:620)
-        desk.showStudio = false
+        desk.drawer = nil
         desk.book = sample
         desk.show(.source(sample.sources[0].id))
         try await capture("wide",width:1550,height:900)
@@ -169,16 +197,16 @@ import SwiftUI
         desk.large = false
         desk.inspectorWidth = nil
         desk.closePanel()
-        for (menu,name) in [(Fly.models,"models"),(.composerAdd,"add"),(.suggestions,"suggestions"),(.sidebarBooks,"switcher"),(.books,"books"),(.actions,"actions"),(.row(sample.sources[0].id),"source-menu")] {
+        for (menu,name) in [(Fly.models,"models"),(.composerAdd,"add"),(.suggestions,"suggestions"),(.books,"books"),(.actions,"actions"),(.row(sample.sources[0].id),"source-menu")] {
+            desk.drawer = name == "source-menu" ? .sources:nil
             desk.fly = menu
             try await capture(name)
         }
+        desk.drawer = nil
         desk.question = "Compare the canopy and forest floor readings.\nWhich observations come from the same week?"
         desk.fly = .models
         try await capture("draft")
         desk.question = ""
-        desk.fly = .scope
-        try await capture("selection")
         desk.fly = .create
         try await capture("create")
         desk.fly = .search
@@ -199,17 +227,22 @@ import SwiftUI
         browser.goal = .compare
         try await capture("compare",width:965,height:620)
         browser.goal = .everyday
-        browser.index = .init(date:Date().addingTimeInterval(-120),items:CatalogFixture.families)
+        browser.index = .init(date:Date().addingTimeInterval(-120),items:[
+            ModelFamily(id:"gpt-oss",summary:"Open-weight reasoning models from OpenAI.",traits:["thinking","tools"],sizes:["20b","120b"])
+        ] + CatalogFixture.families.dropFirst())
         browser.open = true
         try await capture("directory",width:1260,height:806)
         browser.query = "languages"
         try await capture("browse-search",width:965,height:620)
         browser.clear()
-        browser.enter(CatalogFixture.families[0])
-        browser.versions = .init(date:Date(),items:CatalogFixture.versions)
+        browser.enter(browser.index!.items[0])
+        browser.versions = .init(date:Date(),items:[
+            RegistryVersion(id:"gpt-oss:20b",mb:13790,size:"14 GB",context:"128K",digest:"a"),
+            RegistryVersion(id:"gpt-oss:120b",mb:65000,size:"65 GB",context:"128K",digest:"b")
+        ])
         try await capture("variants",width:965,height:620)
         browser.showAll = true
-        browser.warning = "qwen3:32b"
+        browser.warning = "gpt-oss:120b"
         try await capture("fit-warning",width:1270,height:900)
         browser.close()
         let existing = desk.engine.models
@@ -245,11 +278,11 @@ import SwiftUI
         desk.show(.source(sample.sources[1].id),query:"millimeters")
         try await capture("reader",width:1270)
         desk.closePanel()
-        desk.showStudio = true
+        desk.drawer = .studio
         try await capture("studio")
         desk.show(.generate(.cards))
         try await capture("generate",width:965,height:620)
-        desk.showStudio = false
+        desk.drawer = nil
         desk.show(.note(turn))
         try await capture("new-note")
         desk.show(.paste)
@@ -258,6 +291,7 @@ import SwiftUI
         desk.fly = .composerAdd
         desk.showLinkEntry()
         try await capture("link")
+        desk.dismissDrawer()
         desk.show(.passages(refs,2,turn.id))
         try await capture("small-passages",width:965,height:620)
         try await capture("citations")
@@ -282,11 +316,11 @@ import SwiftUI
             try await capture(format.rawValue.replacingOccurrences(of:" ",with:"-"),width:1250)
         }
         desk.panel = nil
-        desk.showStudio = true
+        desk.drawer = .studio
         desk.studioNotes = true
         try await capture("saved")
         desk.studioNotes = false
-        desk.showStudio = false
+        desk.drawer = nil
         desk.error = "The selected file has no readable text. Try a clearer scan or paste the transcript."
         try await capture("error")
         desk.error = nil
@@ -365,7 +399,7 @@ import SwiftUI
     #expect(WorkspaceLayout(width:1920,desk:desk).sidebar == 318)
     desk.question = "Draft"
     desk.startChat()
-    #expect(desk.question == "Draft")
+    #expect(desk.question.isEmpty && desk.book.history?.first?.draft == "Draft")
     #expect(desk.suggestions.contains("How do redwoods get water from fog?"))
     desk.toggle(try #require(desk.book.sources.first))
     #expect(!desk.suggestions.contains("How do redwoods get water from fog?"))

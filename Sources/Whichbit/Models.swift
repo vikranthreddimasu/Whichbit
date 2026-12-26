@@ -136,17 +136,39 @@ struct Notebook: Codable, Identifiable {
     var sources: [Source] = []
     var turns: [Turn] = []
     var history: [ConversationLog]?
+    // Keep the original active turns and history keys readable by earlier releases.
+    var activeChatID: UUID?
+    var chatName: String?
+    var chatPinned: Bool?
+    var chatDate: Date?
+    var chatDraft: String?
+    var pinned: Bool?
+    var chatID: UUID { activeChatID ?? id }
+    var currentChat: ConversationLog {
+        ConversationLog(id:chatID,turns:turns,name:chatName,pinned:chatPinned,date:chatDate,draft:chatDraft)
+    }
+    var chats: [ConversationLog] {
+        ([currentChat] + (history ?? [])).sorted {
+            if ($0.pinned == true) != ($1.pinned == true) { return $0.pinned == true }
+            return ($0.date ?? .distantPast) > ($1.date ?? .distantPast)
+        }
+    }
     var outputs: [Output] = []
     var example = false
     var selected: [Source] { sources.filter(\.selected) }
     var markdown: String {
-        let conversations = turns + (history ?? []).flatMap(\.turns)
-        return (["# " + title] + sources.map { "## " + $0.title + "\n\n" + $0.text } + conversations.map { References.markdown("## " + $0.question + "\n\n" + $0.answer, $0.evidence) } + outputs.map(\.markdown)).joined(separator: "\n\n---\n\n")
+        let conversations = chats.filter { !$0.turns.isEmpty }.map { chat in
+            (["## " + chat.title] + chat.turns.map {
+                References.markdown("### " + $0.question + "\n\n" + $0.answer, $0.evidence)
+            }).joined(separator:"\n\n")
+        }
+        return (["# " + title] + sources.map { "## " + $0.title + "\n\n" + $0.text } + conversations + outputs.map(\.markdown)).joined(separator: "\n\n---\n\n")
     }
     static func decode(_ data: Data) throws -> Notebook {
         let book = try JSONDecoder().decode(Notebook.self, from: data)
         func unique<T: Identifiable>(_ list: [T]) -> Bool { Set(list.map(\.id)).count == list.count }
         guard book.version == 1, !book.title.trimmed.isEmpty, unique(book.sources), unique(book.outputs), unique(book.turns), unique(book.history ?? []),
+              !(book.history ?? []).contains(where:{ $0.id == book.chatID }),
               (book.history ?? []).allSatisfy({ unique($0.turns) }),
               book.outputs.allSatisfy({ output in
                   (output.format == .note || !output.items.isEmpty) &&

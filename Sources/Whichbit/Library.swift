@@ -169,10 +169,18 @@ enum Panel: Identifiable {
     }
 }
 
+enum Drawer: String { case sources = "Sources", studio = "Studio" }
+
 enum PageMode { case notebook, library, settings }
+struct ChatRowID: Hashable {
+    let notebook: UUID
+    let chat: UUID
+}
+
 enum Fly: Hashable {
-    case web, books, sidebarBooks, welcomeBooks, suggestions, actions, models, scope, studioScope, composerAdd, sidebarAdd, add, search, create, rename, source, output, row(UUID)
-    var centered: Bool { self == .search || self == .create || self == .rename || self == .add }
+    case chat(ChatRowID), renameChat(ChatRowID)
+    case web, books, suggestions, actions, models, studioScope, composerAdd, sidebarAdd, add, search, create, rename, source, output, row(UUID)
+    var centered: Bool { if case .renameChat = self { return true }; return self == .search || self == .create || self == .rename || self == .add }
 }
 enum Preference: String, CaseIterable {
     case general = "General", models = "Local models", chat = "Chat", shortcuts = "Keyboard shortcuts", data = "Data and privacy"
@@ -208,7 +216,7 @@ enum Preference: String, CaseIterable {
     var origin: PageMode = .notebook
     var renamingTitle = false
     var canGoBack: Bool {
-        fly != nil || error != nil || page != .notebook || panel != nil || showStudio
+        fly != nil || error != nil || page != .notebook || panel != nil || drawer != nil
     }
     var outputPassage: Int?
     func activeCitation(for turn: UUID) -> Int? {
@@ -226,7 +234,7 @@ enum Preference: String, CaseIterable {
     var panel: Panel? {
         willSet {
             if panel?.id != newValue?.id {
-                readingHistory.record(panel,query:readerQuery,passage:outputPassage)
+                readingHistory.record(panel,chat:book.chatID,query:readerQuery,passage:outputPassage)
             }
         }
         didSet { outputPassage = nil }
@@ -258,13 +266,21 @@ enum Preference: String, CaseIterable {
         page = .notebook
         if panel == nil { large = false }
         if panel?.id != item.id { inspectorWidth = nil }
+        switch item {
+        case .source, .paste: drawer = .sources
+        case .note, .output, .generate:
+            drawer = .studio
+            if case .output = item { studioNotes = true }
+            if case .generate = item { studioNotes = false }
+        case .passages: break
+        }
         panel = item
         readerQuery = query
     }
     func closePanel() {
         fly = nil
-        if panel != nil { panel = nil; large = false }
-        else { showStudio = false }
+        if panel != nil { panel = nil; large = false; inspectorWidth = nil }
+        else { drawer = nil }
     }
     func settings(_ section: Preference = .general) {
         if page != .settings { origin = page }
@@ -285,11 +301,23 @@ enum Preference: String, CaseIterable {
         else if large { large = false }
         else { closePanel() }
     }
-    func toggleStudio() {
-        page = .notebook
+    func dismissDrawer() {
         fly = nil
-        if panel != nil { panel = nil; large = false; showStudio = true }
-        else { showStudio.toggle() }
+        panel = nil
+        large = false
+        drawer = nil
+    }
+    func toggleDrawer(_ target: Drawer) {
+        page = .notebook
+        inspectorWidth = nil
+        let closing = drawer == target && panel == nil
+        dismissDrawer()
+        if !closing { drawer = target }
+    }
+    func toggleStudio() { toggleDrawer(.studio) }
+    func revealSidebar() {
+        if drawer != nil || panel != nil { dismissDrawer() }
+        showSidebar = true
     }
     func openLibrary() {
         fly = nil
@@ -309,8 +337,13 @@ enum Preference: String, CaseIterable {
     var job: Task<Void,Never>?
     var busy: Bool { job != nil }
     var isFullScreen = false
-    var showSources = true
-    var showStudio = false
+    var expandedNotebooks = Set<UUID>()
+    var expandedLists = Set<UUID>()
+    var showSidebar = true
+    var drawer: Drawer?
+    var sourceFilter = ""
+    var savedFilter = ""
+    var includedOnly = false
     var studioNotes = false
     var retry: (() -> Void)?
     private var noticeTask: Task<Void,Never>?
@@ -328,6 +361,7 @@ enum Preference: String, CaseIterable {
             let previous = UserDefaults.standard.string(forKey:"notebook")
             let first = books.first { $0.id.uuidString == previous } ?? books.first
             book = first ?? .sample
+            question = book.chatDraft ?? ""
             others = books.filter { $0.id != first?.id }
             if !skipped.isEmpty { error = "Could not read \(skipped.joined(separator:", ")). Files were left in place." }
             // A pending setup survives quitting after the sample notebook was created.
@@ -348,6 +382,7 @@ enum Preference: String, CaseIterable {
         book.modified = Date()
         revision += 1
         let sequence = revision
+        book.chatDraft = question.isEmpty ? nil : question
         let value = book
         saves.async { [library, weak self] in
             do {
@@ -361,7 +396,24 @@ enum Preference: String, CaseIterable {
             }
         }
     }
-    func flush() { saves.sync {} }
+    // A context menu in another group must never switch the active notebook or
+    // dismiss a reader. Serialize with earlier saves before publishing the edit.
+    func updateOther(_ id: UUID, change: (inout Notebook) -> Void) {
+        guard !busy, let i = others.firstIndex(where:{ $0.id == id }) else { return }
+        var copy = others[i]
+        change(&copy)
+        copy.modified = Date()
+        do {
+            try saves.sync { try library.save(copy) }
+            others[i] = copy
+            importDrafts[id]?.question = copy.chatDraft ?? ""
+            fly = nil
+        } catch { fly = nil; self.error = error.localizedDescription }
+    }
+    func flush() {
+        if !busy && (book.chatDraft ?? "") != question { save() }
+        saves.sync {}
+    }
     func message(_ text: String) {
         noticeTask?.cancel()
         notice = text
@@ -380,8 +432,10 @@ enum Preference: String, CaseIterable {
         readingHistory = ReadingHistory()
         readerQuery = ""
         large = false
-        showStudio = false
+        drawer = nil
+        sourceFilter = ""; savedFilter = ""; includedOnly = false
         jump = nil
+        if (book.chatDraft ?? "") != question { save() }
         importDrafts[book.id] = NotebookDraft(text:importText,title:importTitle,address:address,question:question)
         let saved = importDrafts[next.id] ?? NotebookDraft()
         importText = saved.text
@@ -390,7 +444,7 @@ enum Preference: String, CaseIterable {
         others.removeAll { $0.id == next.id }
         others.insert(book,at:0)
         book = next
-        question = saved.question
+        question = importDrafts[next.id]?.question ?? next.chatDraft ?? ""
         retry = nil
         studioNotes = false
         UserDefaults.standard.set(book.id.uuidString,forKey:"notebook")
@@ -427,7 +481,7 @@ enum Preference: String, CaseIterable {
             defer { activeFormat = nil; activity = ""; job = nil; pending = ""; streaming = "" }
             do { try await action() }
             catch {
-                if !pending.isEmpty { question = pending }
+                if !pending.isEmpty && question.isEmpty { question = pending }
                 if !Task.isCancelled {
                     self.error = error.localizedDescription
                     retry = { [weak self] in self?.run(title,action:action) }
@@ -435,16 +489,18 @@ enum Preference: String, CaseIterable {
             }
         }
     }
-    func add(_ source: Source) throws {
+    func add(_ source: Source, persist: Bool = true) throws {
         guard !book.sources.contains(where: { $0.pages == source.pages }) else { throw Problem("This text is already in the notebook.") }
         book.sources.append(source)
         book.example = false
-        save()
+        if persist { save() }
     }
     func files(_ urls: [URL]) {
         guard !busy, !urls.isEmpty else { return }
         fly = nil
         run("Reading files…") { [unowned self] in
+            let initialCount = book.sources.count
+            defer { if book.sources.count != initialCount { save() } }
             var failures = [String]()
             for (i,url) in urls.enumerated() {
                 try Task.checkCancellation()
@@ -452,7 +508,7 @@ enum Preference: String, CaseIterable {
                 do {
                     let source = try await Importer.file(url)
                     try Task.checkCancellation()
-                    try add(source)
+                    try add(source,persist:false)
                 } catch { failures.append(url.lastPathComponent + " — " + error.localizedDescription) }
             }
             try Task.checkCancellation()
@@ -466,9 +522,12 @@ enum Preference: String, CaseIterable {
         panel.allowsMultipleSelection = true
         if panel.runModal() == .OK { files(panel.urls) }
     }
-    func generate(_ format: Format? = nil, focus: String, limit: Int = 6) {
+    func generate(_ format: Format? = nil, focus: String, limit: Int = 6, only sourceID: UUID? = nil) {
         guard !busy else { return }
-        guard !book.selected.isEmpty else { fly = book.sources.isEmpty ? .add : .scope; return }
+        guard sourceID != nil || !book.selected.isEmpty else {
+            if book.sources.isEmpty { fly = .add } else { dismissDrawer(); drawer = .sources }
+            return
+        }
         guard engine.ready, !engine.isRemoving else { settings(.models); return }
         let prompt = focus.trimmed
         guard prompt.count <= 1800 else { error = "Shorten the request to 1,800 characters or add longer text as a source."; return }
@@ -479,8 +538,17 @@ enum Preference: String, CaseIterable {
             let model = engine.model
             let context = engine.context
             let style = ChatStyle.saved()
-            let snapshot = book
-            if format == nil { pending = prompt; question = "" }
+            var snapshot = book
+            if let sourceID {
+                guard var source = book.sources.first(where:{ $0.id == sourceID }) else { throw Problem("This source was removed.") }
+                source.selected = true
+                snapshot.sources = [source]
+                snapshot.turns = []
+            }
+            if format == nil {
+                pending = prompt
+                if sourceID == nil && question.trimmed == prompt { question = "" }
+            }
             let query = prompt + (format == nil && style.followUps && prompt.terms.count < 5 ? " " + (snapshot.turns.last?.question ?? "") : "")
             let refs = try await Retrieval.retrieve(snapshot,query:query,overview:format != nil || prompt.lowercased().contains("summar"),context:context)
             activity = format.map { "Creating " + $0.rawValue.lowercased() + "…" } ?? "Reading \(refs.count) passages…"
@@ -496,9 +564,11 @@ enum Preference: String, CaseIterable {
                 let output = Output(title:draft.title,format:format,prompt:prompt,model:model,items:draft.items,evidence:refs)
                 book.outputs.insert(output,at:0)
                 studioNotes = true
-                if page == .notebook && (panel == nil || panel?.id == format.rawValue) && fly == nil { show(.output(output.id)) }
+                savedFilter = ""
+                if page == .notebook && drawer == .studio && (panel == nil || panel?.id == format.rawValue) && fly == nil { show(.output(output.id)) }
                 else { message("Saved to Studio") }
             } else {
+                book.chatDate = Date()
                 book.turns.append(Turn(question:prompt,answer:result,model:model,evidence:refs))
             }
             save()
@@ -512,9 +582,13 @@ enum Preference: String, CaseIterable {
         do { try data().write(to:url,options:.atomic); message("Exported " + url.lastPathComponent) }
         catch { self.error = error.localizedDescription }
     }
-    func copy(_ text: String) {
+    @discardableResult func copy(_ text: String, inline: Bool = false) -> Bool {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType:.string)
-        message("Copied to clipboard")
+        guard NSPasteboard.general.setString(text, forType:.string) else {
+            message("Couldn’t copy to the clipboard")
+            return false
+        }
+        if !inline { message("Copied to clipboard") }
+        return true
     }
 }

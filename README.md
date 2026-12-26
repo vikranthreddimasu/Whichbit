@@ -1,53 +1,60 @@
 # Whichbit
 
-**A local research notebook for Mac.**
+**A local research notebook for Mac · 1.8.1**
 
-Ask questions about your documents, follow citations back to the original passages, and turn what you learn into notes, study guides, or presentations. Whichbit runs its models on your Mac with Ollama.
+Keep several conversations in one notebook. They share the same sources, while each keeps its own history and draft. Follow citations to the original text or turn your research into a briefing in Studio. Models run locally with Ollama.
 
-[Download for Mac](https://github.com/vikranthreddimasu/Whichbit/releases/download/v1.7.0/Whichbit-1.7.0-arm64.dmg) · [Website](https://whichbit.vikranth.me/) · [Release notes](https://github.com/vikranthreddimasu/Whichbit/releases/latest)
+[Download for Mac](https://github.com/vikranthreddimasu/Whichbit/releases/download/v1.8.1/Whichbit-1.8.1-arm64.dmg) · [Website](https://whichbit.vikranth.me/) · [Release notes](https://github.com/vikranthreddimasu/Whichbit/releases/tag/v1.8.1) · [Changelog](CHANGELOG.md)
 
 ![Whichbit showing the passage behind an answer in the fictional Redwood Forests notebook](website/public/preview.png)
+
+[Chats](website/public/chats.webp) · [Sources](website/public/light-sources.webp) · [Studio](website/public/studio.webp) · [Briefing](website/public/light-briefing.webp) · [Flashcards](website/public/Flashcards.webp) · [Models](website/public/setup.webp)
 
 ## Install
 
 Requires **Apple silicon and macOS 15 or later**. Download the DMG, drag Whichbit into Applications, eject the image and open the app. Ollama is included. Allow additional storage for your model.
 
-This public build is ad hoc signed and has **not been notarized by Apple**. macOS may block it. Review [Apple’s guidance](https://support.apple.com/en-us/102445) and proceed only if you trust the download. You can verify the downloaded file against the SHA-256 checksum on the release page or [build from source](#build-and-test).
+This public build is ad hoc signed and has **not been notarized by Apple**. macOS may block it. Review [Apple’s guidance](https://support.apple.com/en-us/102445) and proceed only if you trust the download. To check the download, save the [checksum](https://github.com/vikranthreddimasu/Whichbit/releases/download/v1.8.1/Whichbit-1.8.1-arm64.dmg.sha256) beside the DMG and run the following in that folder.
+
+```sh
+shasum -a 256 -c Whichbit-1.8.1-arm64.dmg.sha256
+```
+
+You can also [build from source](#build-and-test).
 
 To update, quit any previous version and replace the app in Applications. The original notebook folder, preferences and `.folio` backups remain compatible.
 
-## First run
+## Start a notebook
 
-1. Open Whichbit and select your main task. Review the recommended model and download size, then choose **Download**, **Use model** or **Set up later**. You can try the included **Redwood Forests** notebook, an original fictional field study, or press **⌘N** to create one.
-2. Whichbit checks for Ollama at 127.0.0.1 on port 11434. If unavailable, it starts the included Ollama runtime on port 11485 with cloud features disabled. It uses the usual local model folder at `~/.ollama/models`. If you already have a local chat model, pick it in the composer.
-3. To revisit setup, click **Set up model** in the composer or open **Settings → Local models** with **⌘,**. Choose **Download** next to the recommended model. Keep Whichbit open while the files arrive. Whichbit selects your first model automatically. If the runtime cannot start, launch [Ollama for Mac](https://ollama.com/download/mac) and click **Refresh**.
-4. Press **⌘I** or drop files into the window. You can also paste text or use a public HTTPS article, text file or PDF. Review the extracted text by opening a source. Use the checkmarks or the source menu in the composer to control retrieval. Secondary-click a source to isolate it.
-5. Ask a question and press Return, or open **Suggestions** in an empty composer to run a suggested question. Open a numbered reference or **Passages** to see exactly what was sent. Use **Save to notes** to edit an answer. Choose **New chat** to keep a conversation in the sidebar and start again.
-6. Click the upper-right panel icon or press **⌘2** to open **Studio** for an audio overview, mind map, briefing, flashcards, quiz, slide deck, study guide, table, FAQ, timeline or custom report. Choose a focus and item count. Find the result under **Saved**. Open its menu to export PDF, Markdown or structured CSV, or reuse it as source material. Audio overviews play locally with macOS voices. Exports include the script, not a recording.
+1. **Choose a task.** Review one suggestion based on your Mac’s memory, available storage and context size. Download a model, select an installed one or set up later. Whichbit suggests Gemma 4 12B for everyday research and GPT-OSS 20B for comparisons when they fit. [See model choices](MODELS.md).
+2. **Add sources.** Try the fictional Redwood Forests notebook or press **⌘N**. Drop in files, paste text or import a public HTTPS page. Open Sources with **⌘3** to search, read and select material for every chat in the notebook.
+3. **Ask a question.** Press Return to send. Click a citation to read the passage. Use **Save to notes** to edit an answer. Start a separate conversation with **⌘T**.
+4. **Create something.** Open Studio with **⌘2**. Choose a tool, a focus and a length. Find results under Saved. Export Markdown, PDF or structured CSV where available, or reuse an output as a source. Audio overviews use macOS voices and export as scripts.
 
-## Make Whichbit yours
+## Navigation
 
-Use **⌘F** in Settings to filter sections by keyword. Press Return to open the first match.
+Click a folder to expand or collapse its conversations. Click the notebook title to open it. Use the chat’s **…** menu to rename, pin or delete it. Notebook sources and saved work remain available. Drag the reading panel divider to resize it or double-click to restore its default width.
 
-- **Local models** suggests one model for your task. Start with Everyday, or choose Quick answers, Summaries, Compare sources or Writing. Whichbit remembers your task. It suggests Gemma 4 12B for general work, GPT-OSS 20B for comparisons, and smaller models for quick answers or limited memory. See [how models are chosen](MODELS.md). Selecting a task never changes your active model. Disk space refers to your home volume. Ollama can use a different location. You can keep working while a download runs. Click the download in the sidebar to check progress for the current file, cancel, or retry.
-- **Browse Ollama library** opens the [official library](https://ollama.com/library) inside Settings. Click **Help me choose** to return to a single recommendation. To explore on your own, start with a task like writing or coding, search for a family or tag, or choose **Good fit**. Select a family to see suggested sizes. **All versions** reveals the full tag list, including technical variants. Click **Download** to use the built-in Ollama service.
-- **Good fit** estimates available memory for the smallest advertised size. On a model’s detail screen Whichbit checks each listed file size, using the upper end for size ranges. Actual speed and memory use vary with the model, context window, hardware and other running apps. Check model licenses before using them. Cloud-only and known non-chat entries are listed for context and unavailable for chat downloads.
-- **Add by name** accepts a local chat model tag such as `gemma4:12b` or a pasted `ollama pull` command. Whichbit extracts the name without running shell commands. Additional downloads keep your current selection. Click a model to switch, or use **Manage model** or **…** to update or remove it. Removal affects other apps that share this Ollama library. It keeps notebooks and saved work intact.
-- **General** previews light, dark, and system appearance and shows a live sample of the reading size.
-- **Chat** lets you choose answer length and format, show or hide suggestions, and decide whether to include up to two prior exchanges in follow-ups. Local models vary in how closely they follow style requests. Studio keeps its own formats. Context size applies to both chat and Studio. Start with 8K tokens, lower it if memory is tight, and stay within your model’s limit.
-- Preferences save immediately. Use the reset controls in General or Chat to restore defaults for that section.
+| Action | Shortcut |
+| --- | --- |
+| Library · Search | ⌘O · ⌘K |
+| Toggle sidebar · Studio · Sources | ⌘1 · ⌘2 · ⌘3 |
+| Add sources · New note | ⌘I · ⇧⌘N |
+| Previous or next chat | ⇧⌘[ · ⇧⌘] |
+| Back or forward in a notebook | ⌘[ · ⌘] |
+| Pin or unpin · Rename chat | ⌥⌘P · ⌥⌘R |
+| Stop generation · Dismiss panel | ⌘. · Esc |
+| Settings · All shortcuts | ⌘, · ⌘/ |
 
-## Library and privacy
+## Settings
 
-**⌘O** opens the library. **⌘K** searches the current notebook. **⌘1** and **⌘2** toggle the sidebar and Studio. **⇧⌘N** creates a note. **⌘.** stops a running request. Use **Esc** to close the current menu or return to the previous view. In a menu, use **↑** and **↓** to highlight an option and **Return** to choose it. Open **Settings → General** to change appearance or reading size. **Settings → Keyboard shortcuts** lists the other commands.
+- **Local models** lets you change tasks, browse the Ollama library or add a tag such as `gemma4:12b`. Choose a model from the composer to switch. Removing a model affects other apps that use the same Ollama library.
+- **General** controls appearance and reading size. **Chat** controls length, format, suggestions and how much recent history to include. Context size applies to both chat and Studio.
+- Whichbit checks for Ollama on port 11434, then starts the bundled runtime on port 11485 if needed. Models normally live in `~/.ollama/models`. If the runtime cannot start, open [Ollama for Mac](https://ollama.com/download/mac) and refresh Local models.
 
-Open a source or saved result to read it alongside the conversation. Use the expand button in the panel header for more space. Drag the divider to adjust the reading width or double-click it to restore the default for that view. Select a numbered reference to see that passage, then use the arrows or choose another passage. When reading evidence from a saved item, use the back button to return to that item. Draft questions and imports stay with each notebook while the app runs. Finish importing or save notes before quitting.
+## Storage and privacy
 
-Use the arrows above **Whichbit** or press **⌘[** and **⌘]** to move between recently opened sources and saved items. Whichbit remembers your source search and selected passage from a saved item. Switching notebooks clears this reading history.
-
-Click **Whichbit** in the sidebar or the notebook name above your draft to switch notebooks. The adjacent **…** menu offers rename, export and deletion.
-
-The app saves individual, unencrypted JSON notebooks under `~/Library/Application Support/Folio/Notebooks`. **⇧⌘E** saves a portable .folio backup. **⇧⌘O** restores a backup as a separate copy. The notebook menu can also export Markdown. Saved passages survive removal of an original source. Review backups, answers and exports before sharing them. Move a notebook to the Trash from its menu to remove it from the library.
+Finish importing and save open notes before quitting. The app saves individual, unencrypted JSON notebooks under `~/Library/Application Support/Folio/Notebooks`. **⇧⌘E** saves a portable .folio backup. **⇧⌘O** restores a backup as a separate copy. The notebook menu can also export Markdown. Saved passages survive removal of an original source. Review backups, answers and exports before sharing them. Move a notebook to the Trash from its menu to remove it from the library.
 
 Chat requests go to loopback. The app filters cloud tags and remote model metadata. Use a trusted local Ollama server and model. Opening the browser fetches the public directory from ollama.com. Selecting a family can fetch its version list. Search text is filtered locally. Whichbit caches successful listings for six hours and can reuse older copies when offline. Downloading models contacts the model registry. Web imports contact the URL and may follow redirects. Imported source text, history and generated materials are stored on this Mac. No account, API key or hosted database is needed.
 

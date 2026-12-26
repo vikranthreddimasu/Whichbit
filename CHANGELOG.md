@@ -1,0 +1,19 @@
+# Changelog
+
+## [1.8.1](https://github.com/vikranthreddimasu/Whichbit/releases/tag/v1.8.1)
+
+- Start multiple chats in one notebook. Each keeps its own history and draft while sharing sources and saved work.
+- Expand notebooks from the folder icon. Search, pin and rename conversations without leaving your current reading position.
+- Manage sources in the right panel. Follow a citation to the original passage and return to your chat or saved output.
+- Create and revisit briefings, flashcards and other materials in Studio.
+- Switch chats with ⇧⌘[ and ⇧⌘]. Press ⌘/ to see all shortcuts.
+
+Existing conversations open in their notebooks. No manual migration is needed.
+
+## [1.7.0](https://github.com/vikranthreddimasu/Whichbit/releases/tag/v1.7.0)
+
+First launch suggests a local model based on the task, memory and available storage.
+
+## [1.6.0](https://github.com/vikranthreddimasu/Whichbit/releases/tag/v1.6.0)
+
+First public Whichbit installer for Apple silicon Macs, with Ollama included.
