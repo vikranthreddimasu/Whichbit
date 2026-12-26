@@ -14,7 +14,13 @@ Ask questions about your files in separate chats, follow citations to the origin
 
 Requires **Apple silicon and macOS 15 or later**. Download the DMG, drag Whichbit into Applications, eject the image and open the app. Ollama is included. Allow additional storage for your model.
 
-This public build is ad hoc signed and has **not been notarized by Apple**. macOS may block it. Review [Apple’s guidance](https://support.apple.com/en-us/102445) and proceed only if you trust the download. To check the download, save the [checksum](https://github.com/vikranthreddimasu/Whichbit/releases/download/v1.8.2/Whichbit-1.8.2-arm64.dmg.sha256) beside the DMG and run the following in that folder.
+This public build is ad hoc signed and has **not been notarized by Apple**. If macOS says it cannot verify that Whichbit is free of malware, follow [Apple’s first-open instructions](https://support.apple.com/en-us/102445).
+
+1. Open Whichbit from Applications. Click **Done** in the warning to keep the app.
+2. Only if you trust this copy, open **System Settings → Privacy & Security**. Scroll to Security, find Whichbit, click **Open Anyway** and confirm.
+3. If the button is missing, try launching Whichbit again. The option appears for about an hour after a blocked launch. Stop if macOS reports malware or damage.
+
+To check the download, save the [checksum](https://github.com/vikranthreddimasu/Whichbit/releases/download/v1.8.2/Whichbit-1.8.2-arm64.dmg.sha256) beside the DMG and run the following in that folder.
 
 ```sh
 shasum -a 256 -c Whichbit-1.8.2-arm64.dmg.sha256
