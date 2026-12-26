@@ -4,7 +4,7 @@
 
 Ask questions about your files in separate chats, follow citations to the original passages and create study materials in Studio. Whichbit runs locally with Ollama.
 
-[Download for Mac](https://github.com/vikranthreddimasu/Whichbit/releases/download/v1.8.1/Whichbit-1.8.1-arm64.dmg) · [Website](https://whichbit.vikranth.me/) · [Release notes](https://github.com/vikranthreddimasu/Whichbit/releases/tag/v1.8.1) · [Changelog](CHANGELOG.md)
+[Download for Mac](https://github.com/vikranthreddimasu/Whichbit/releases/download/v1.8.2/Whichbit-1.8.2-arm64.dmg) · [Website](https://whichbit.vikranth.me/) · [Release notes](https://github.com/vikranthreddimasu/Whichbit/releases/tag/v1.8.2) · [Changelog](CHANGELOG.md)
 
 ![Whichbit showing the passage behind an answer in the fictional Redwood Forests notebook](website/public/preview.png)
 
@@ -14,10 +14,10 @@ Ask questions about your files in separate chats, follow citations to the origin
 
 Requires **Apple silicon and macOS 15 or later**. Download the DMG, drag Whichbit into Applications, eject the image and open the app. Ollama is included. Allow additional storage for your model.
 
-This public build is ad hoc signed and has **not been notarized by Apple**. macOS may block it. Review [Apple’s guidance](https://support.apple.com/en-us/102445) and proceed only if you trust the download. To check the download, save the [checksum](https://github.com/vikranthreddimasu/Whichbit/releases/download/v1.8.1/Whichbit-1.8.1-arm64.dmg.sha256) beside the DMG and run the following in that folder.
+This public build is ad hoc signed and has **not been notarized by Apple**. macOS may block it. Review [Apple’s guidance](https://support.apple.com/en-us/102445) and proceed only if you trust the download. To check the download, save the [checksum](https://github.com/vikranthreddimasu/Whichbit/releases/download/v1.8.2/Whichbit-1.8.2-arm64.dmg.sha256) beside the DMG and run the following in that folder.
 
 ```sh
-shasum -a 256 -c Whichbit-1.8.1-arm64.dmg.sha256
+shasum -a 256 -c Whichbit-1.8.2-arm64.dmg.sha256
 ```
 
 You can also [build from source](#build-and-test).

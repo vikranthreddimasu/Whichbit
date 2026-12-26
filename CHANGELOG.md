@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.8.2](https://github.com/vikranthreddimasu/Whichbit/releases/tag/v1.8.2)
+
+- Keep the last open notebook, selected model and context size in the same preference store.
+- Simplify app packaging and organize the code and documentation for contributors.
+
 ## [1.8.1](https://github.com/vikranthreddimasu/Whichbit/releases/tag/v1.8.1)
 
 - Start multiple chats in one notebook. Each keeps its own history and draft while sharing sources and saved work.
