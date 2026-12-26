@@ -10,7 +10,7 @@
 <meta property="og:description" content="Ask questions and check the original passages. Your documents stay on your Mac.">
 <meta property="og:image" content="https://whichbit.vikranth.me/preview.png">
 <meta property="og:url" content="https://whichbit.vikranth.me/">
-<meta name="theme-color" content="#faf9f5">
+<meta name="theme-color" content="#ffffff">
 <link rel="icon" href="/whichbit.png">
 <link rel="stylesheet" href="/site.css">
 <script src="/site.js" defer></script>
@@ -18,37 +18,50 @@
 <body>
 <header>
 <a class="brand" href="/"><img src="/whichbit.png" width="42" height="42" alt="">Whichbit</a>
-<nav aria-label="Main"><a href="#tour">Tour</a><a href="#install">Install</a><a href="#faq">FAQ</a>
-<a class="repo" href="https://github.com/vikranthreddimasu/Whichbit">GitHub <span aria-hidden="true">↗</span></a></nav>
+<nav aria-label="Main"><a href="#tour">Product</a><a href="#install">Installation</a><a href="#faq">FAQ</a>
+<a class="repo" href="https://github.com/vikranthreddimasu/Whichbit">GitHub <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 13 13 3M4 3h9v9"/></svg></a></nav>
 </header>
 <main>
 <section class="hero">
-<h1>Your research,<br><em>on your Mac.</em></h1>
-<p>Ask questions about your files and jump straight to the passages behind each answer. Whichbit runs locally with Ollama.</p>
+<div>
+<h1>A private research<br>notebook for Mac.</h1>
+</div>
+<div class="intro">
+<p>Ask questions about your files and check each answer against the original text. Free and open source, with local AI powered by Ollama.</p>
+<div class="actions">
 <a class="download" href="https://github.com/vikranthreddimasu/Whichbit/releases/download/v1.6.0/Whichbit-1.6.0-arm64.dmg">
 <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>Download for Mac</a>
-<div class="terms">Free &amp; open source · Apple silicon · macOS 15+</div>
-<a class="notice" href="#install">Unnotarized build · Read first-open instructions</a>
+<a class="notice" href="#install">How to install <span aria-hidden="true">↓</span></a>
+</div>
+<div class="terms">Apple silicon · macOS 15+ · Not notarized</div>
+</div>
 </section>
 <section id="tour" aria-label="Product tour">
-<div class="window">
+<div class="stage">
+<button type="button" class="window" aria-label="Enlarge app preview" aria-haspopup="dialog">
 <img id="screen" src="/citations.webp" width="2240" height="1400" alt="Whichbit showing a question about redwood forests alongside the cited passage in the field journal." fetchpriority="high">
+</button>
+<button type="button" class="expand" aria-label="View full size" aria-haspopup="dialog"><svg width="18" height="18" viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.65" fill="none" aria-hidden="true"><path d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5"/></svg></button>
 </div>
-<div class="tabs" role="group" aria-label="Preview a feature" hidden>
+<div class="tourbar"><div class="tabs" role="group" aria-label="Preview a feature" hidden>
 <button aria-pressed="true" data-shot="citations">Citations</button>
 <button aria-pressed="false" data-shot="studio">Studio</button>
 <button aria-pressed="false" data-shot="Flashcards">Flashcards</button>
 <button aria-pressed="false" data-shot="setup">Models</button>
 </div>
-<p id="caption" aria-live="polite">Select a citation to read the source beside the answer.</p>
+<p id="caption" aria-live="polite">Select a citation to read the source beside the answer.</p></div>
+<dialog aria-label="Full-size product preview"><form method="dialog"><button aria-label="Close preview" autofocus>×</button></form><div class="pan"><img alt=""></div></dialog>
 </section>
-<section class="features">
-<article><h2>Bring your files.</h2><p>Drop in PDFs, notes, spreadsheets or scans. Add a web article by URL. Choose which sources count for each question.</p></article>
-<article><h2>Check the details.</h2><p>Follow a numbered citation back to the document. Read the surrounding text and save useful answers with their references.</p></article>
-<article><h2>Make it useful.</h2><p>Turn the same material into a briefing, quiz or study guide. Export your work as a PDF or Markdown file.</p></article>
+<section class="split" id="workflow">
+<h2>From field notes<br>to a study guide.</h2>
+<div class="story">
+<p>Open the included Redwood Forests notebook and ask <strong>“How does fog reach the forest floor?”</strong> Click the citation to see what the team measured under the canopy and how it compared with the clearing.</p>
+<p>Choose the sources you want to study. In Studio, turn them into flashcards, a quiz, or a briefing you can export as a PDF.</p>
+<p>For your own research, drop in PDFs, notes, spreadsheets, or scans. You can also import a public article by URL.</p>
+</div>
 </section>
 <section id="install" class="split">
-<div><h2>Get started.</h2><p>Whichbit 1.6.0 for Apple silicon<br>macOS 15 or later</p>
+<div><h2>Install Whichbit</h2><p>Whichbit 1.6.0 for Apple silicon<br>macOS 15 or later</p>
 <a class="inline" href="https://github.com/vikranthreddimasu/Whichbit/releases/tag/v1.6.0">Release notes &amp; checksum ↗</a></div>
 <ol>
 <li><strong>Move Whichbit to Applications</strong><p>Open the <a href="https://github.com/vikranthreddimasu/Whichbit/releases/download/v1.6.0/Whichbit-1.6.0-arm64.dmg">disk image</a>, drag Whichbit into Applications and eject the disk image. Ollama is included.</p></li>
@@ -57,7 +70,7 @@
 </ol>
 </section>
 <section class="split" id="faq">
-<h2>Questions.</h2>
+<h2>Common questions</h2>
 <div>
 <details><summary>What leaves my Mac?</summary><p>Chat and Studio use a local Ollama server. Browsing and downloading models contacts Ollama. Importing a link contacts that site. Notebooks are stored as unencrypted files on your Mac.</p></details>
 <details><summary>Do I need an account or subscription?</summary><p>No. Whichbit is free under the <a href="https://github.com/vikranthreddimasu/Whichbit/blob/main/LICENSE">MIT license</a>. Models have their own licenses. Once you have a model, you can work with local files offline.</p></details>
@@ -67,5 +80,5 @@
 </div>
 </section>
 </main>
-<footer><a class="brand" href="/"><img src="/whichbit.png" width="34" height="34" alt="">Whichbit</a><span>By <a href="https://vikranth.me">Vikranth Reddimasu</a></span><a href="https://github.com/vikranthreddimasu/Whichbit">Source code ↗</a></footer>
+<footer><a class="brand" href="/"><img src="/whichbit.png" width="34" height="34" alt="">Whichbit</a><span>By <a href="https://vikranth.me">Vikranth Reddimasu</a></span><a href="https://github.com/vikranthreddimasu/Whichbit">MIT license · GitHub ↗</a></footer>
 </body></html>
