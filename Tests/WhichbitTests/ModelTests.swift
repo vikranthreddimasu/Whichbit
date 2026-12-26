@@ -55,8 +55,6 @@ import Testing
     try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
     defer { try? FileManager.default.removeItem(at:directory) }
     let engine = Engine()
-    let originalModel = engine.model
-    defer { engine.model = originalModel }
     engine.api.port = Int.random(in:41000...49000)
     let process = Process()
     process.executableURL = URL(fileURLWithPath:try #require(ProcessInfo.processInfo.environment["WHICHBIT_PULL_TEST"]))

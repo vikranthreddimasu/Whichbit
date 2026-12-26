@@ -56,18 +56,43 @@ func mark(_ context: CGContext, pixels: Int) {
         (543,421),(539,430),(520,443),
         (419,514),(329,606),(261,703)])
 }
-let folder = URL(fileURLWithPath:CommandLine.arguments[1])
-for side in [16,32,128,256,512] {
-    for scale in 1...2 {
-        let n = side * scale
-        let bitmap = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:n,pixelsHigh:n,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0)!
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep:bitmap)
-        let ctx = NSGraphicsContext.current!.cgContext
-        ctx.scaleBy(x:CGFloat(n)/1024,y:CGFloat(n)/1024)
-        mark(ctx,pixels:n)
-        NSGraphicsContext.restoreGraphicsState()
-        let file = "icon_\(side)x\(side)" + (scale == 2 ? "@2x":"") + ".png"
-        try bitmap.representation(using:.png,properties:[:])!.write(to:folder.appending(path:file))
-    }
+
+// Each ICNS record begins with its four-byte type and a big-endian length
+// that includes the header. The outer record contains the ten PNG records.
+func record(_ type: String, _ payload: Data) -> Data {
+    var data = Data(type.utf8)
+    withUnsafeBytes(of: UInt32(payload.count + 8).bigEndian) { data.append(contentsOf: $0) }
+    data.append(payload)
+    return data
 }
+
+func png(pixels: Int) throws -> Data {
+    guard let bitmap = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels,
+        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+    ), let graphics = NSGraphicsContext(bitmapImageRep: bitmap) else {
+        throw CocoaError(.fileWriteUnknown)
+    }
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    NSGraphicsContext.current = graphics
+    let scale = CGFloat(pixels) / 1024
+    graphics.cgContext.scaleBy(x: scale, y: scale)
+    mark(graphics.cgContext, pixels: pixels)
+    guard let data = bitmap.representation(using: .png, properties: [:]) else {
+        throw CocoaError(.fileWriteUnknown)
+    }
+    return data
+}
+
+let sizes = [
+    (16, "icp4", "ic11"), (32, "icp5", "ic12"), (128, "ic07", "ic13"),
+    (256, "ic08", "ic14"), (512, "ic09", "ic10")
+]
+var records = Data()
+for (size, standard, retina) in sizes {
+    records.append(record(standard, try png(pixels: size)))
+    records.append(record(retina, try png(pixels: size * 2)))
+}
+try record("icns", records).write(to: URL(fileURLWithPath: CommandLine.arguments[1]))

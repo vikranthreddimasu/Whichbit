@@ -1,0 +1,55 @@
+import Foundation
+
+struct LibraryHit: Identifiable, Sendable {
+    enum Target: Hashable, Sendable {
+        case notebook, chat(UUID,UUID?), source(UUID,String), output(UUID)
+    }
+    struct ID: Hashable { let book: UUID; let target: Target }
+    let id: ID
+    let title: String
+    let icon: String
+    let kind: String
+
+    static func search(_ query: String, in books: [Notebook]) -> [Self] {
+        let value = query.trimmed
+        func matches(_ text: String) -> Bool { text.localizedCaseInsensitiveContains(value) }
+        var titles = [Self]()
+        var details = [Self]()
+        for book in books {
+            if Task.isCancelled { return [] }
+            func hit(_ target: Target, _ title: String, _ icon: String, _ label: String? = nil) -> Self {
+                Self(id:ID(book:book.id,target:target),title:title.limited(120),icon:icon,kind:label ?? book.title.limited(21))
+            }
+            if value.isEmpty || matches(book.title) { titles.append(hit(.notebook,book.title,"folder","Notebook")) }
+            for chat in book.chats where !chat.isBlank {
+                if value.isEmpty || matches(chat.title) || (chat.draft.map(matches) ?? false) {
+                    let turn = !value.isEmpty && chat.name == nil && matches(chat.title) ? chat.turns.first?.id : nil
+                    titles.append(hit(.chat(chat.id,turn),chat.title,"bubble.left"))
+                }
+                if !value.isEmpty {
+                    for turn in chat.turns where matches(turn.question) || matches(turn.answer) {
+                        if Task.isCancelled { return [] }
+                        if chat.name == nil && turn.id == chat.turns.first?.id && matches(chat.title) { continue }
+                        details.append(hit(.chat(chat.id,turn.id),turn.question,"bubble.left"))
+                    }
+                }
+                if Task.isCancelled { return [] }
+            }
+            if value.isEmpty { continue }
+            for source in book.sources {
+                if Task.isCancelled { return [] }
+                if matches(source.title) { titles.append(hit(.source(source.id,""),source.title,source.symbol)) }
+                else if source.pages.contains(where:{ !Task.isCancelled && matches($0.text) }) {
+                    details.append(hit(.source(source.id,value),source.title,source.symbol))
+                }
+            }
+            for output in book.outputs {
+                if Task.isCancelled { return [] }
+                let result = hit(.output(output.id),output.title,output.format.symbol)
+                if matches(output.title) { titles.append(result) }
+                else if matches(output.content) { details.append(result) }
+            }
+        }
+        return titles + details
+    }
+}

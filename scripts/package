@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mode="${1:-release}"
 runtime=${WHICHBIT_RUNTIME_DIR:-.local/ollama}
-mkdir -p .local/Whichbit.iconset "$runtime" dist
+mkdir -p .local/cache "$runtime" dist
 if [[ ! -x "$runtime/ollama" ]]; then
     curl -fLsS --retry 3 -o "$runtime/runtime.tgz" https://github.com/ollama/ollama/releases/download/v0.40.26/ollama-darwin.tgz
     echo "9398294c675959cbe0e01aa87682dc01efd36a38d307eaa7ce1ba4bae040ab3c  $runtime/runtime.tgz" | shasum -a 256 -c -
@@ -25,12 +25,11 @@ for asset in "$runtime"/*; do
     [[ "$asset" == *.tgz ]] || cp -cR "$asset" "$contents/Resources/Ollama/"
 done
 cp LICENSE "$contents/Resources/Whichbit-LICENSE.txt"
-cp scripts/OLLAMA_LICENSE "$contents/Resources/Ollama/"
+cp packaging/OLLAMA_LICENSE "$contents/Resources/Ollama/"
 cp ".build/$mode/Whichbit" "$contents/MacOS/Whichbit"
 if [[ "$mode" == release ]]; then strip -S "$contents/MacOS/Whichbit"; fi
-swift -module-cache-path "$PWD/.local/cache" scripts/icon.swift .local/Whichbit.iconset
-python3 scripts/icns.py "$contents/Resources/Whichbit.icns"
-cp scripts/Info.plist "$contents/Info.plist"
+swift -module-cache-path "$PWD/.local/cache" packaging/icon.swift "$contents/Resources/Whichbit.icns"
+cp packaging/Info.plist "$contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 if [[ $# != 2 ]]; then

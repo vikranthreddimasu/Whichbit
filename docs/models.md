@@ -16,4 +16,4 @@ These are estimates. The app accounts for model bytes, inference overhead, conte
 
 ## Using another model
 
-Open **Settings → Local models** to browse the directory or enter an exact tag. Directory listings do not guarantee compatibility. Choose a local chat model and check its license. Test it with a question whose answer you know, then follow the citation. Studio also needs reliable structured output. See [testing](TESTING.md) for live checks.
+Open **Settings → Local models** to browse the directory or enter an exact tag. Directory listings do not guarantee compatibility. Choose a local chat model and check its license. Test it with a question whose answer you know, then follow the citation. Studio also needs reliable structured output. See [testing](testing.md) for live checks.
