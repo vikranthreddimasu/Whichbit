@@ -1,8 +1,8 @@
 const captions = {
-  citations: "Citation 2 takes you straight to the rain gauge readings.",
-  studio: "Pick your sources. Studio can turn them into a quiz or a slide deck.",
-  Flashcards: "Remember what fog drip is? Flip the card to find out.",
-  setup: "Pick a task. Whichbit suggests one model to start with."
+  citations: "Open a citation to read the original passage.",
+  studio: "Create study guides, quizzes, and slides from your sources.",
+  Flashcards: "Review flashcards and check answers against your notes.",
+  setup: "Find a model that fits your Mac."
 }
 const tabs = document.querySelector('.tabs')
 const screenImage = document.querySelector('#screen')
@@ -13,7 +13,7 @@ tabs.addEventListener('click', event => {
   const shot = selected.dataset.shot
   for (const button of tabs.children) button.setAttribute('aria-pressed', String(button === selected))
   screenImage.src = '/' + shot + '.webp?v=2'
-  screenImage.alt = 'Whichbit preview — ' + selected.textContent
+  screenImage.alt = selected.textContent + ' in Whichbit. ' + captions[shot]
   document.querySelector('#caption').textContent = captions[shot]
 })
 

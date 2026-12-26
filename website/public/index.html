@@ -12,22 +12,22 @@
 <meta property="og:url" content="https://whichbit.vikranth.me/">
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" href="/whichbit.png">
-<link rel="stylesheet" href="/site.css?v=2">
-<script src="/site.js?v=2" defer></script>
+<link rel="stylesheet" href="/site.css?v=3">
+<script src="/site.js?v=3" defer></script>
 </head>
 <body>
 <header>
 <a class="brand" href="/"><img src="/whichbit.png" width="42" height="42" alt="">Whichbit</a>
-<nav aria-label="Main"><a href="#tour">Product</a><a href="#install">Installation</a><a href="#faq">FAQ</a>
+<nav aria-label="Main"><a href="#install">Install</a><a href="#faq">FAQ</a>
 <a class="repo" href="https://github.com/vikranthreddimasu/Whichbit">GitHub <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 13 13 3M4 3h9v9"/></svg></a></nav>
 </header>
 <main>
 <section class="hero">
 <div>
-<h1>Where did I read<br>that again?</h1>
+<h1>A research<br>notebook for Mac.</h1>
 </div>
 <div class="intro">
-<p>Ask Whichbit about your PDFs and notes. One click on a citation brings you back to that half-remembered passage. Free, open source, and powered by local AI on your Mac.</p>
+<p>Ask questions about your files and check the original passages. Whichbit is free, open source, and runs AI on your Mac.</p>
 <div class="actions">
 <a class="download" href="https://github.com/vikranthreddimasu/Whichbit/releases/download/v1.6.0/Whichbit-1.6.0-arm64.dmg">
 <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>Download for Mac</a>
@@ -49,38 +49,26 @@
 <button aria-pressed="false" data-shot="Flashcards">Flashcards</button>
 <button aria-pressed="false" data-shot="setup">Models</button>
 </div>
-<p id="caption" aria-live="polite">Citation 2 takes you straight to the rain gauge readings.</p></div>
+<p id="caption" aria-live="polite">Open a citation to read the original passage.</p></div>
 <dialog aria-label="Full-size product preview"><form method="dialog"><button aria-label="Close preview" autofocus>×</button></form><div class="pan" tabindex="0"><img width="3840" height="2160" alt=""></div></dialog>
 </section>
-<section class="split" id="workflow">
-<h2>No rain all week.<br>Where did the<br>water come from?</h2>
-<div class="story">
-<p>In the Redwood Forests sample notebook, two rain gauges sit at Elk Ridge. At the end of a dry July week, one is empty. The other has collected 12 mm of water.</p>
-<p>Ask Whichbit <strong>“How did water get into the gauge if it didn’t rain?”</strong> Then open the citation. Turns out redwood needles make pretty good fog collectors.</p>
-<p>Now try it with that folder of papers you’ve been meaning to read. Drop in PDFs, scans, or spreadsheets, paste a link, or write a note. If there’s a test on Friday, Studio can quiz you.</p>
-</div>
-</section>
 <section id="install" class="split">
-<div><h2>Getting started</h2><p>Whichbit 1.6.0 for Apple silicon<br>macOS 15 or later</p>
-<a class="inline" href="https://github.com/vikranthreddimasu/Whichbit/releases/tag/v1.6.0">Release notes &amp; checksum ↗</a></div>
+<div><h2>Install Whichbit</h2>
+<a class="inline" href="https://github.com/vikranthreddimasu/Whichbit/releases/tag/v1.6.0">Version 1.6.0 · Release notes &amp; checksum ↗</a></div>
 <ol>
-<li><strong>Move Whichbit to Applications</strong><p>Open the <a href="https://github.com/vikranthreddimasu/Whichbit/releases/download/v1.6.0/Whichbit-1.6.0-arm64.dmg">disk image</a>, drag Whichbit into Applications and eject the disk image. Ollama, the software that runs the AI, comes with it.</p></li>
-<li><strong>Open Whichbit</strong><p>This version isn’t notarized, so your Mac may block it. Read <a href="https://support.apple.com/en-us/102445">Apple’s first-open guidance</a> and proceed only if you trust the download. You can also <a href="https://github.com/vikranthreddimasu/Whichbit#build-and-test">build from source</a>.</p></li>
-<li><strong>Tell Whichbit what you’re working on</strong><p>In Settings → Local models, pick a task like Summaries. Whichbit suggests a model that should fit your Mac. Download it there, or pick one you already have.</p></li>
+<li><strong>Move Whichbit to Applications</strong><p>Open the <a href="https://github.com/vikranthreddimasu/Whichbit/releases/download/v1.6.0/Whichbit-1.6.0-arm64.dmg">disk image</a> and drag Whichbit into Applications.</p></li>
+<li><strong>Open Whichbit</strong><p>macOS may block this version because it isn’t notarized. Review <a href="https://support.apple.com/en-us/102445">Apple’s guidance</a> and continue only if you trust the download.</p></li>
+<li><strong>Choose a model</strong><p>In Settings → Local models, select a task and download the suggested model. Ollama is included.</p></li>
 </ol>
 </section>
 <section class="split" id="faq">
-<h2>A few questions</h2>
+<h2>FAQ</h2>
 <div>
-<details><summary>What leaves my Mac?</summary><p>From your notebook? Nada. The included Ollama runs right on your Mac. Whichbit goes online when you browse or download models, or when you ask it to fetch a link. Your notebooks live on disk as plain files, so anyone with access to those files can read them.</p></details>
-<details><summary>Can I use it on a plane?</summary><p>Yep. Download a model and import any web pages before takeoff. You can read, ask questions, and make flashcards with Wi-Fi off.</p></details>
-<details><summary>Do I have to sign up?</summary><p>No account, no subscription. Whichbit is free and <a href="https://github.com/vikranthreddimasu/Whichbit/blob/main/LICENSE">open source</a>. Each model has its own license.</p></details>
-<details><summary>How much room should I make?</summary><p>About 650 MB for the app, plus 1.4 to 2.5 GB for a typical first model. You only need one to get started.</p></details>
-<details><summary>What if it gets something wrong?</summary><p>It will sometimes. A model can even point to a real passage that doesn’t back up its answer. If you’re about to quote a number, click the citation and check the original.</p></details>
-<details><summary>Will an update wipe my notebooks?</summary><p>Nope. They live separately. Quit Whichbit and replace the app in Applications with the <a href="https://github.com/vikranthreddimasu/Whichbit/releases/latest">latest version</a>.</p></details>
-<details><summary>Found a bug?</summary><p><a href="https://github.com/vikranthreddimasu/Whichbit/issues">Tell me on GitHub</a>. A few steps to reproduce it in the sample notebook would help. Please keep your own documents private.</p></details>
+<details><summary>Do I need an account?</summary><p>No. You can use Whichbit without signing up or subscribing.</p></details>
+<details><summary>Can I work offline?</summary><p>Yes, once you’ve downloaded a model. Your files and questions stay on your Mac. Browsing or downloading models and importing web pages require an internet connection.</p></details>
+<details><summary>How much space do I need?</summary><p>About 650 MB for Whichbit, plus 1.4 to 2.5 GB for a typical first model.</p></details>
 </div>
 </section>
 </main>
-<footer><a class="brand" href="/"><img src="/whichbit.png" width="34" height="34" alt="">Whichbit</a><span>By <a href="https://vikranth.me">Vikranth Reddimasu</a></span><a href="https://github.com/vikranthreddimasu/Whichbit">MIT license · GitHub ↗</a></footer>
+<footer><a class="brand" href="/"><img src="/whichbit.png" width="34" height="34" alt="">Whichbit</a><span>By <a href="https://vikranth.me">Vikranth Reddimasu</a></span><a href="https://github.com/vikranthreddimasu/Whichbit/issues">Report an issue ↗</a></footer>
 </body></html>
