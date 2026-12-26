@@ -1,0 +1,13 @@
+.build/
+.local/
+dist/
+.DS_Store
+.swiftpm/
+
+.cloudflare/
+node_modules/
+.env*
+__pycache__/
+*.p12
+*.p8
+*.mobileprovision

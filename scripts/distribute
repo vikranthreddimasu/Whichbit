@@ -1,0 +1,20 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version=$(plutil -extract CFBundleShortVersionString raw scripts/Info.plist)
+file="Whichbit-$version-arm64.dmg"
+test "$(uname -m)" = arm64
+scripts/package release
+export UV_CACHE_DIR="$PWD/.local/uv"
+stage=$(mktemp -d)
+ditto --norsrc --noextattr dist/release/Whichbit.app "$stage/Whichbit.app"
+codesign --verify --strict --verbose=2 "$stage/Whichbit.app"
+uvx --from dmgbuild==2.0.0 dmgbuild -D app="$stage/Whichbit.app" -s scripts/dmg.py Whichbit "$stage/$file"
+mkdir "$stage/volume"
+hdiutil attach -readonly -nobrowse -mountpoint "$stage/volume" "$stage/$file"
+trap 'hdiutil detach "$stage/volume"' EXIT
+codesign --verify --strict --verbose=2 "$stage/volume/Whichbit.app"
+test "$(readlink "$stage/volume/Applications")" = /Applications
+mv "$stage/$file" "dist/$file"
+hdiutil verify "dist/$file"
+(cd dist && shasum -a 256 "$file" > "$file.sha256")
