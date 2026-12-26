@@ -1,7 +1,12 @@
 """Build an offline comparison gallery from the opt-in AppKit captures."""
 from pathlib import Path
+import plistlib
 import shutil
 import sys
+
+root = Path(__file__).resolve().parent.parent
+with (root / "packaging/Info.plist").open("rb") as plist:
+    version = plistlib.load(plist)["CFBundleShortVersionString"]
 
 source = Path(sys.argv[1])
 out = Path(sys.argv[2])
@@ -26,7 +31,7 @@ labels = {
     "directory":"Library sample", "browse-search":"Task search", "variants":"Suggested sizes", "fit-warning":"Memory warning",
     "data":"Data and privacy", "shortcuts":"Keyboard shortcuts",
 }
-shutil.copyfile(".local/Whichbit.iconset/icon_128x128@2x.png", out/"icon.png")
+shutil.copyfile(root / "website/public/whichbit.png", out / "icon.png")
 html = ['''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Whichbit · Appearance review</title><link rel="icon" href="icon.png">
 <style>
@@ -39,7 +44,7 @@ nav{position:sticky;top:0;background:var(--paper);padding:16px 0;gap:22px;overfl
 h2{margin:44px 0 28px;scroll-margin-top:66px}h3{font-size:15px;font-weight:500;margin:25px 0 13px}
 section{display:grid;grid-template-columns:1fr 1fr;gap:2vw;margin-bottom:38px}section img{display:block;width:100%;border-radius:12px;box-shadow:0 2px 10px #0001}
 @media(max-width:800px){section{grid-template-columns:1fr}}
-</style></head><body><header><img src="icon.png" alt=""><div><h1>Whichbit 1.8.1</h1>
+</style></head><body><header><img src="icon.png" alt=""><div><h1>Whichbit ''' + version + '''</h1>
 <p>Sample notebook · Light and dark mode · Select a view for full resolution</p></div></header><nav>''']
 html.extend(f'<a href="#{group}">{group}</a>' for group in groups)
 html.append('</nav>')
