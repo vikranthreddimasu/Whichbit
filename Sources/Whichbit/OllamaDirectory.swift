@@ -22,7 +22,8 @@ struct MacCapacity: Sendable {
         guard let mb, mb > 0 else { return .unknown }
         if let freeBytes, freeBytes < Int64(mb)*1_000_000 { return .storage }
         let reserve = max(3.0,Double(memoryGB)*0.25)
-        let working = Double(mb)/1000 * 1.15 + Double(context)/4096
+        // Registry sizes are decimal MB. Physical memory and the reserve are in GiB.
+        let working = Double(mb) * 1_000_000 / 1_073_741_824 * 1.15 + Double(context)/4096
         if working <= Double(memoryGB) - reserve { return .good }
         return working <= Double(memoryGB) - 1 ? .tight : .large
     }
@@ -73,11 +74,13 @@ struct ModelFamily: Codable, Identifiable, Sendable {
     var terms: String {
         let base = ([id,summary] + traits + sizes).joined(separator:" ").lowercased()
         var related = ""
+        if id == "gpt-oss" { related += " openai" }
+        if id.hasPrefix("gemma") { related += " google" }
         if traits.contains("thinking") || base.contains("reasoning") { related += " reasoning research analysis math compare" }
         if base.contains("code") || base.contains("coding") || base.contains("programming") { related += " code coding programming developer" }
         if base.contains("multilingual") || base.contains("languages") || base.contains("translation") { related += " multilingual languages translation translate" }
         if let startingMB, startingMB < 3000 { related += " quick fast small lightweight" }
-        if ["qwen3","gemma3","llama3.2","mistral","llama3.1","gemma4"].contains(id) { related += " everyday writing write rewriting notes summaries summary summarize documents document pdfs papers study guide studying questions answers reading research chat" }
+        if ["gpt-oss","gemma3","llama3.2","mistral","llama3.1","gemma4"].contains(id) { related += " everyday writing write rewriting notes summaries summary summarize documents document pdfs papers study guide studying questions answers reading research chat" }
         return base + related
     }
     func matches(_ query: String) -> Bool {
@@ -109,6 +112,8 @@ struct RegistryVersion: Codable, Identifiable, Sendable {
     }
     func existing(in models: [LocalModel]) -> LocalModel? {
         if let exact = models.first(where:{ $0.name.lowercased() == id.lowercased() }) { return exact }
+        if let choice = ModelChoice.all.first(where:{ $0.id == id && $0.mlxDigest != nil }),
+           let installed = models.first(where:choice.matches) { return installed }
         // The library displays a 12-character digest for aliases such as :latest.
         return models.first { model in
             guard let hash = model.digest, digest.count >= 12 else { return false }

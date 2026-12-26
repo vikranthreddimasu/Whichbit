@@ -80,3 +80,11 @@ Run `scripts/swift test --filter guidedChoice` for task preferences, installed a
 ## Whichbit 1.6.0
 
 The Apple silicon release was checked with the live Ollama directory, a dedicated local Ollama server, chat, Studio, and light and dark AppKit captures. The separate model lifecycle download was skipped for this release. CI runs the offline suite. The APFS disk image passed verification, including strict signature checks of the mounted app and the Applications symlink. The build is ad hoc signed. Testing an existing Mac installation does not cover a quarantined download on a clean Mac.
+
+## Whichbit 1.7.0
+
+The first-run tests cover fresh and interrupted setup, preferences, upgrades, installed aliases, missing disk space, and capacity estimates across 8–128 GB and 4K–32K contexts. The website capture command in [website/README.md](website/README.md) also renders first-run, comparison and progress states in light and dark modes. The live directory returned 286 families and included all five guided tags. Cancel, retry and removal passed in a temporary model store.
+
+On a 24 GB M5 Pro with Ollama 0.40.26, the live test ran separately with Gemma 4 12B (MLX, c7597fc90b86) and GPT-OSS 20B (f38aa0c53da5). Both cited the original 12 mm reading, honored a brief bullet instruction and produced three usable quiz questions and three briefing sections. Both compared fictional 12 mm and 7 mm readings with references to both sources and acknowledged the missing August data. Gemma cited each measurement inline. GPT-OSS grouped both citations after the comparison. These are functional checks on one machine, not a comparative quality benchmark.
+
+The disk image passed verification, including its mounted app signature, Applications link and SHA-256 checksum. The release remains ad hoc signed and unnotarized.

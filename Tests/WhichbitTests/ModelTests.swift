@@ -101,21 +101,69 @@ import Testing
     func pick(_ goal: ModelGoal, _ local: [LocalModel] = []) -> ModelPick? {
         goal.pick(mac:mac,models:local,current:"qwen3:4b")
     }
-    #expect(pick(.everyday)?.choice.id == "qwen3:4b")
-    #expect(pick(.compare)?.choice.id == "qwen3:8b")
-    #expect(pick(.writing)?.choice.id == "gemma3:4b")
-    #expect(pick(.summary)?.choice.id == "llama3.2:3b")
-    #expect(pick(.fast)?.choice.id == "qwen3:1.7b")
+    #expect(pick(.everyday)?.choice.id == "gemma4:12b")
+    #expect(pick(.compare)?.choice.id == "gpt-oss:20b")
+    #expect(pick(.writing)?.choice.id == "gemma4:12b")
+    #expect(pick(.summary)?.choice.id == "gemma4:12b")
+    let mlx = LocalModel(name:"custom-gemma:latest",size:7714091504,digest:"c7597fc90b86aff6")
+    #expect(pick(.everyday,[mlx])?.installed?.name == mlx.name)
+    #expect(pick(.fast)?.choice.id == "gemma3:4b")
     let current = LocalModel(name:"qwen3:4b",size:2_500_000_000)
-    let alias = LocalModel(name:"llama3.2:latest",size:2_000_000_000,digest:"sha256:a80c4f17acd5123456")
-    #expect(pick(.summary,[alias,current])?.installed?.name == current.name)
-    #expect(pick(.summary,[alias])?.installed?.name == alias.name)
-    mac.memoryGB = 8
-    #expect(pick(.everyday)?.choice.id == "qwen3:1.7b")
-    #expect(pick(.compare)?.choice.id == "qwen3:4b")
+    let alias = LocalModel(name:"gpt-oss:latest",size:13_793_441_427,digest:"sha256:f38aa0c53da5ffff")
+    #expect(pick(.compare,[alias,current])?.installed?.name == alias.name)
+    let other = LocalModel(name:"qwen3:latest",size:alias.size,digest:alias.digest)
+    #expect(pick(.compare,[other])?.installed == nil)
+    let remote = LocalModel(name:"gemma4:12b-cloud",size:900,remote_host:"example.org")
+    #expect(pick(.everyday,[remote])?.installed == nil)
+    #expect(pick(.everyday,[current])?.installed == nil)
+    mac.context = 16384
+    #expect(pick(.compare)?.choice.id == "gemma4:12b")
+    mac.context = 8192
+    mac.freeBytes = 9_000_000_000
+    #expect(pick(.compare)?.choice.id == "gemma4:12b")
     mac.freeBytes = 10
     #expect(pick(.everyday) == nil)
-    #expect(pick(.compare,[current])?.installed?.name == current.name)
+    #expect(pick(.compare,[alias])?.installed?.name == alias.name)
+    mac.freeBytes = nil
+    mac.memoryGB = 16
+    #expect(pick(.compare)?.choice.id == "gemma4:12b")
+    mac.memoryGB = 8
+    #expect(pick(.everyday)?.choice.id == "llama3.2:3b")
     mac.context = 32768
     #expect(pick(.everyday,[current]) == nil)
+    for memory in [8,12,16,18,24,32,64,128] {
+        mac.memoryGB = memory
+        for context in [4096,8192,16384,32768] {
+            mac.context = context
+            for goal in ModelGoal.allCases {
+                if let choice = pick(goal,[current])?.choice {
+                    #expect(mac.fit(choice.sizeMB) == .good)
+                    #expect(!choice.id.contains("qwen") && !choice.id.contains("deepseek"))
+                }
+            }
+        }
+    }
+}
+
+@Test @MainActor func firstRunModels() throws {
+    let suite = UUID().uuidString
+    let prefs = try #require(UserDefaults(suiteName:suite))
+    let folder = URL.temporaryDirectory.appending(path:suite)
+    let library = Library(folder:folder)
+    defer {
+        prefs.removePersistentDomain(forName:suite)
+        try? FileManager.default.removeItem(at:folder)
+    }
+    let new = Desk(library:library,preferences:prefs)
+    #expect(new.settingUp)
+    new.explorer.goal = .compare
+    new.flush()
+    let resumed = Desk(library:library,preferences:prefs)
+    #expect(resumed.settingUp && resumed.explorer.goal == .compare)
+    resumed.finishSetup()
+    let returning = Desk(library:library,preferences:prefs)
+    #expect(!returning.settingUp && returning.explorer.goal == .compare)
+    prefs.removePersistentDomain(forName:suite)
+    let upgraded = Desk(library:library,preferences:prefs)
+    #expect(!upgraded.settingUp && upgraded.explorer.goal == .everyday)
 }

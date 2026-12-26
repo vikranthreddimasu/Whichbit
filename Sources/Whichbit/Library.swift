@@ -94,10 +94,14 @@ struct Library: Sendable {
     private func set(_ available: [LocalModel]) {
         online = true
         models = available.sorted { $0.name < $1.name }
-        if !ready { model = models.first?.name ?? "" }
+        if !ready {
+            // Never silently switch to an arbitrary installed model on refresh.
+            model = ""
+        }
     }
-    func pull(_ tag: String) {
+    func pull(_ tag: String, selectWhenReady: Bool = false) {
         guard online, !managing, Ollama.valid(tag), !tag.lowercased().contains("embed") else { return }
+        let previous = model
         activity = .downloading(tag)
         progress = nil
         status = "Connecting to the registry…"
@@ -112,6 +116,7 @@ struct Library: Sendable {
                 guard let match = models.first(where:{ $0.name.lowercased() == tag.lowercased() || $0.name.lowercased() == tag.lowercased() + ":latest" }) else {
                     throw Problem("Ollama did not list this as a local chat model. Check the tag or try a suggested model.")
                 }
+                if model.isEmpty || (selectWhenReady && model == previous) { model = match.name }
                 activity = .complete(match.name)
             } catch {
                 activity = Task.isCancelled ? .cancelled(tag) : .failed(tag,Self.downloadMessage(error))
@@ -186,7 +191,13 @@ enum Preference: String, CaseIterable {
     var book: Notebook
     var others = [Notebook]()
     var engine = Engine()
-    let explorer = ModelExplorer()
+    let explorer: ModelExplorer
+    private let preferences: UserDefaults?
+    var settingUp = false
+    func finishSetup() {
+        preferences?.set(true,forKey:"modelSetupComplete")
+        settingUp = false
+    }
     var page: PageMode = .notebook {
         didSet { if oldValue == .settings && page != .settings { settingsSearch = ""; explorer.close() } }
     }
@@ -308,7 +319,9 @@ enum Preference: String, CaseIterable {
     private var revision = 0
     var savingError: String?
 
-    init(library: Library = .shared) {
+    init(library: Library = .shared, preferences: UserDefaults? = nil) {
+        self.preferences = preferences
+        explorer = ModelExplorer(preferences:preferences)
         self.library = library
         do {
             let (books,skipped) = try library.open()
@@ -317,6 +330,14 @@ enum Preference: String, CaseIterable {
             book = first ?? .sample
             others = books.filter { $0.id != first?.id }
             if !skipped.isEmpty { error = "Could not read \(skipped.joined(separator:", ")). Files were left in place." }
+            // A pending setup survives quitting after the sample notebook was created.
+            // Existing libraries without this preference are upgrades.
+            if let preferences, skipped.isEmpty {
+                if preferences.object(forKey:"modelSetupComplete") == nil {
+                    preferences.set(first != nil,forKey:"modelSetupComplete")
+                }
+                settingUp = !preferences.bool(forKey:"modelSetupComplete")
+            }
             if first == nil { save() }
         } catch {
             book = Notebook(title:"Untitled notebook")

@@ -4,7 +4,7 @@ extension Preference {
     func matches(_ text: String) -> Bool {
         let terms = switch self {
         case .general: "appearance theme light dark system reading font size larger text workspace library"
-        case .models: "ollama download model install update remove disk storage memory tag custom qwen gemma llama offline search browse library discover catalog recommend recommended best fit choose comparison summaries writing quick answers"
+        case .models: "ollama download model install update remove disk storage memory tag custom gpt-oss openai google gemma llama offline search browse library discover catalog recommend recommended best fit choose comparison summaries writing quick answers"
         case .chat: "answer response length brief detailed bullets format history previous follow up follow-ups conversation suggestions prompts context window tokens memory"
         case .shortcuts: "keys hotkeys commands shortcuts"
         case .data: "storage finder export restore backup back up privacy network files"
@@ -61,7 +61,7 @@ struct SettingsPage: View {
                 if desk.engine.transfer != nil && desk.pref != .models {
                     SideRow(symbol:"arrow.down.circle",name:desk.engine.isRemoving ? "Removing model" : "Downloading model",key:desk.engine.progress?.formatted(.percent.precision(.fractionLength(0))) ?? "") { select(.models) }
                 }
-                Text("Whichbit  " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.6.0"))
+                Text("Whichbit  " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.7.0"))
                     .muted().frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,10).padding(.bottom,18)
             }.padding(.horizontal,10).frame(width:240).background(Color.panel)
             Rule(vertical:true)

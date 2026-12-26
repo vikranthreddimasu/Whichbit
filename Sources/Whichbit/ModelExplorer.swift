@@ -6,7 +6,16 @@ enum LibraryFilter: String, CaseIterable {
 
 @MainActor @Observable final class ModelExplorer {
     var open = false
-    var goal = ModelGoal.everyday
+    private let preferences: UserDefaults?
+    var goal: ModelGoal {
+        didSet { preferences?.set(goal.rawValue,forKey:"modelGoal") }
+    }
+
+    init(preferences: UserDefaults? = nil) {
+        self.preferences = preferences
+        goal = preferences?.string(forKey:"modelGoal").flatMap(ModelGoal.init(rawValue:)) ?? .everyday
+    }
+
     var query = "" { didSet { limit = 12 } }
     var filter = LibraryFilter.all { didSet { limit = 12 } }
     var limit = 12
@@ -87,7 +96,9 @@ enum LibraryFilter: String, CaseIterable {
 extension Array where Element == RegistryVersion {
     // Prefer a standard local version with room to spare. Hide aliases with
     // the same digest only in the short list, never in the full tag search.
-    func highlights(for mac: MacCapacity) -> [RegistryVersion] {
+    func highlights(for mac: MacCapacity, preferred: String? = nil) -> [RegistryVersion] {
+        // Keep every tag searchable, without featuring these families or sizes.
+        guard let family = first?.id, ModelChoice.canFeature(family) else { return [] }
         let local = filter(\.canPull)
         let standard = local.filter(\.standard)
         let pool = (standard.isEmpty ? local : standard).sorted { a,b in
@@ -96,6 +107,9 @@ extension Array where Element == RegistryVersion {
         }
         var seen = Set<String>()
         let choices = pool.filter { seen.insert($0.digest).inserted }.sorted { ($0.mb ?? 0) < ($1.mb ?? 0) }
+        if let preferred, let match = local.first(where:{ $0.id == preferred && mac.fit($0) == .good }) {
+            return [match] + choices.filter { $0.digest != match.digest }.prefix(3)
+        }
         let target = Swift.min(5000,mac.memoryGB * 150)
         let selected = choices.filter { mac.fit($0) == .good }.min { abs(($0.mb ?? 0)-target) < abs(($1.mb ?? 0)-target) }
         guard let selected else { return Array(choices.prefix(4)) }
@@ -217,7 +231,8 @@ struct LibraryBrowser: View {
             Text(reason + " · Whichbit needs a local model that can answer questions in text.").font(.control)
         }
         if let all = browser.versions?.items {
-            let short = all.highlights(for:mac)
+            let preferred = browser.goal.pick(mac:mac,models:engine.models,current:engine.model)?.choice.id
+            let short = all.highlights(for:mac,preferred:preferred)
             let blocked = family.restriction != nil && family.restriction != "Cloud only"
             let local = all.filter(\.canPull)
             let rows = browser.showAll || short.isEmpty ? all.filter { browser.versionQuery.trimmed.isEmpty || $0.id.localizedCaseInsensitiveContains(browser.versionQuery.trimmed) } : short

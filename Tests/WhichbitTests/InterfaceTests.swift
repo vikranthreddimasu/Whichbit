@@ -67,8 +67,8 @@ import SwiftUI
     defer { desk.flush() }
     let sample = Notebook.sample
     let refs = sample.outputs[0].evidence
-    let turn = Turn(question:"How does fog reach the forest floor?",answer:"Water condenses on redwood needles and falls in droplets. During one rainless week, the gauges collected **12 mm** beneath the canopy [2].",model:"qwen3:4b",evidence:refs)
-    let quiz = Output(title:"Life at Elk Ridge",format:.quiz,model:"qwen3:4b",items:[Item(heading:"What is fog drip?",detail:"Condensed fog falling from leaves",citation:2,distractors:["Groundwater rising through roots","Rainfall in a clearing","Snow melting into streams"])],evidence:refs)
+    let turn = Turn(question:"How does fog reach the forest floor?",answer:"Water condenses on redwood needles and falls in droplets. During one rainless week, the gauges collected **12 mm** beneath the canopy [2].",model:"gemma4:12b",evidence:refs)
+    let quiz = Output(title:"Life at Elk Ridge",format:.quiz,model:"gemma4:12b",items:[Item(heading:"What is fog drip?",detail:"Condensed fog falling from leaves",citation:2,distractors:["Groundwater rising through roots","Rainfall in a clearing","Snow melting into streams"])],evidence:refs)
     let app = NSApplication.shared
     let originalAppearance = app.appearance
     defer { app.appearance = originalAppearance }
@@ -101,16 +101,31 @@ import SwiftUI
         desk.panel = nil
         desk.showStudio = false
         desk.engine.online = true
-        desk.engine.models = [LocalModel(name:"qwen3:4b",size:2497293931)]
-        desk.engine.model = "qwen3:4b"
+        desk.engine.models = [LocalModel(name:"gemma4:12b",size:8021618699)]
+        desk.engine.model = "gemma4:12b"
         if ProcessInfo.processInfo.environment["WHICHBIT_WEBSITE"] == "1" {
+            desk.settingUp = true
+            desk.engine.models = []
+            try await capture("first-run",width:965,height:620)
+            desk.explorer.goal = .compare
+            try await capture("first-compare",width:1260,height:806)
+            desk.engine.activity = .downloading("gpt-oss:20b")
+            desk.engine.status = "Current file · 3 GB of 13.79 GB"
+            desk.engine.progress = 0.22
+            try await capture("first-download",width:965,height:620)
+            desk.engine.activity = nil
+            desk.engine.progress = nil
+            desk.engine.status = ""
+            desk.explorer.goal = .everyday
+            desk.settingUp = false
             guard dark else { continue }
+            desk.engine.models = [LocalModel(name:"gemma4:12b",size:8021618699)]
             desk.isFullScreen = true
             desk.inspectorWidth = 460
             desk.book.turns = [
-                Turn(question:"Where did the team find ferns?",answer:"High in the old redwoods. Fallen needles collect in the forks of their branches, forming small pockets of soil where leatherleaf ferns grow [1].",model:"qwen3:4b",evidence:refs),
+                Turn(question:"Where did the team find ferns?",answer:"High in the old redwoods. Fallen needles collect in the forks of their branches, forming small pockets of soil where leatherleaf ferns grow [1].",model:"gemma4:12b",evidence:refs),
                 turn,
-                Turn(question:"Was the clearing wet too?",answer:"The gauge in the clearing stayed dry. Both gauges were out for the same week in July, so the team could compare them directly [2].",model:"qwen3:4b",evidence:refs)
+                Turn(question:"Was the clearing wet too?",answer:"The gauge in the clearing stayed dry. Both gauges were out for the same week in July, so the team could compare them directly [2].",model:"gemma4:12b",evidence:refs)
             ]
             func desktop(_ name:String) async throws {
                 try await capture(name,width:1920,height:1080)
@@ -200,15 +215,15 @@ import SwiftUI
         let existing = desk.engine.models
         desk.engine.models = []
         try await capture("setup",width:965,height:620)
-        desk.engine.activity = .downloading("qwen3:4b")
+        desk.engine.activity = .downloading("gemma4:12b")
         desk.engine.progress = 0.42
         desk.engine.status = "Current file · 1.05 GB of 2.5 GB"
         try await capture("downloading")
         desk.engine.progress = nil
-        desk.engine.activity = .failed("qwen3:4b","Download interrupted. Retry to resume.")
+        desk.engine.activity = .failed("gemma4:12b","Download interrupted. Retry to resume.")
         try await capture("retry")
         desk.engine.models = existing
-        desk.engine.activity = .complete("qwen3:4b")
+        desk.engine.activity = .complete("gemma4:12b")
         try await capture("ready")
         desk.engine.activity = nil
         desk.engine.online = false

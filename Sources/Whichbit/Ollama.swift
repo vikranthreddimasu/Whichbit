@@ -65,7 +65,7 @@ struct Ollama: Sendable {
         }
     }
     func pull(_ tag: String, update: @Sendable (String,Double?) async -> Void) async throws {
-        guard Self.valid(tag) else { throw Problem("Enter a local Ollama model tag such as qwen3:4b.") }
+        guard Self.valid(tag) else { throw Problem("Enter a local Ollama model tag such as gemma4:12b.") }
         var success = false
         try await read(request("pull", ["model": tag, "stream": true])) { packet in
             if packet.status == "success" { success = true }
@@ -166,6 +166,8 @@ struct Ollama: Sendable {
         messages.append(["role":"user","content":"PASSAGES\n\(passages)\nEND PASSAGES\n\nRequest: \(focus.limited(1800))\n\(instruction)"])
         let options: [String:Any] = ["temperature":0.18,"num_ctx":context,"num_predict": min(2400,context / 3)]
         var body: [String:Any] = ["model":model,"messages":messages,"options":options,"stream":true]
+        if model.lowercased().hasPrefix("gpt-oss:") { body["think"] = "low" }
+        if model.lowercased().hasPrefix("gemma4:") { body["think"] = false }
         if model.lowercased().contains("qwen3") { body["think"] = format == nil && !model.contains("instruct") }
         if let format { body["format"] = Self.schema(format, count: evidence.count, limit: candidates) }
         var reply = ""

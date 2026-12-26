@@ -4,7 +4,7 @@
 
 Ask questions about your documents, follow citations back to the original passages, and turn what you learn into notes, study guides, or presentations. Whichbit runs its models on your Mac with Ollama.
 
-[Download for Mac](https://github.com/vikranthreddimasu/Whichbit/releases/download/v1.6.0/Whichbit-1.6.0-arm64.dmg) · [Website](https://whichbit.vikranth.me/) · [Release notes](https://github.com/vikranthreddimasu/Whichbit/releases/latest)
+[Download for Mac](https://github.com/vikranthreddimasu/Whichbit/releases/download/v1.7.0/Whichbit-1.7.0-arm64.dmg) · [Website](https://whichbit.vikranth.me/) · [Release notes](https://github.com/vikranthreddimasu/Whichbit/releases/latest)
 
 ![Whichbit showing the passage behind an answer in the fictional Redwood Forests notebook](website/public/preview.png)
 
@@ -18,9 +18,9 @@ To update, quit any previous version and replace the app in Applications. The or
 
 ## First run
 
-1. Open Whichbit. You can try the included **Redwood Forests** notebook, an original fictional field study, or press **⌘N** to create one.
+1. Open Whichbit and select your main task. Review the recommended model and download size, then choose **Download**, **Use model** or **Set up later**. You can try the included **Redwood Forests** notebook, an original fictional field study, or press **⌘N** to create one.
 2. Whichbit checks for Ollama at 127.0.0.1 on port 11434. If unavailable, it starts the included Ollama runtime on port 11485 with cloud features disabled. It uses the usual local model folder at `~/.ollama/models`. If you already have a local chat model, pick it in the composer.
-3. Click **Set up model** in the composer or open **Settings → Local models** with **⌘,**. Choose **Download** next to the recommended model. Keep Whichbit open while the files arrive. Whichbit selects your first model automatically. If the runtime cannot start, launch [Ollama for Mac](https://ollama.com/download/mac) and click **Refresh**.
+3. To revisit setup, click **Set up model** in the composer or open **Settings → Local models** with **⌘,**. Choose **Download** next to the recommended model. Keep Whichbit open while the files arrive. Whichbit selects your first model automatically. If the runtime cannot start, launch [Ollama for Mac](https://ollama.com/download/mac) and click **Refresh**.
 4. Press **⌘I** or drop files into the window. You can also paste text or use a public HTTPS article, text file or PDF. Review the extracted text by opening a source. Use the checkmarks or the source menu in the composer to control retrieval. Secondary-click a source to isolate it.
 5. Ask a question and press Return, or open **Suggestions** in an empty composer to run a suggested question. Open a numbered reference or **Passages** to see exactly what was sent. Use **Save to notes** to edit an answer. Choose **New chat** to keep a conversation in the sidebar and start again.
 6. Click the upper-right panel icon or press **⌘2** to open **Studio** for an audio overview, mind map, briefing, flashcards, quiz, slide deck, study guide, table, FAQ, timeline or custom report. Choose a focus and item count. Find the result under **Saved**. Open its menu to export PDF, Markdown or structured CSV, or reuse it as source material. Audio overviews play locally with macOS voices. Exports include the script, not a recording.
@@ -29,10 +29,10 @@ To update, quit any previous version and replace the app in Applications. The or
 
 Use **⌘F** in Settings to filter sections by keyword. Press Return to open the first match.
 
-- **Local models** suggests one model for your task. Start with Everyday, or choose Quick answers, Summaries, Compare sources or Writing. Whichbit prefers an equally suitable installed model and shows the download size if you need one. Selecting a task never changes your active model. Disk space refers to your home volume. Ollama can use a different location. You can keep working while a download runs. Click the download in the sidebar to check progress for the current file, cancel, or retry.
+- **Local models** suggests one model for your task. Start with Everyday, or choose Quick answers, Summaries, Compare sources or Writing. Whichbit remembers your task. It suggests Gemma 4 12B for general work, GPT-OSS 20B for comparisons, and smaller models for quick answers or limited memory. See [how models are chosen](MODELS.md). Selecting a task never changes your active model. Disk space refers to your home volume. Ollama can use a different location. You can keep working while a download runs. Click the download in the sidebar to check progress for the current file, cancel, or retry.
 - **Browse Ollama library** opens the [official library](https://ollama.com/library) inside Settings. Click **Help me choose** to return to a single recommendation. To explore on your own, start with a task like writing or coding, search for a family or tag, or choose **Good fit**. Select a family to see suggested sizes. **All versions** reveals the full tag list, including technical variants. Click **Download** to use the built-in Ollama service.
 - **Good fit** estimates available memory for the smallest advertised size. On a model’s detail screen Whichbit checks each listed file size, using the upper end for size ranges. Actual speed and memory use vary with the model, context window, hardware and other running apps. Check model licenses before using them. Cloud-only and known non-chat entries are listed for context and unavailable for chat downloads.
-- **Add by name** accepts a local chat model tag such as `qwen3:4b` or a pasted `ollama pull` command. Whichbit extracts the name without running shell commands. Additional downloads keep your current selection. Click a model to switch, or use **Manage model** or **…** to update or remove it. Removal affects other apps that share this Ollama library. It keeps notebooks and saved work intact.
+- **Add by name** accepts a local chat model tag such as `gemma4:12b` or a pasted `ollama pull` command. Whichbit extracts the name without running shell commands. Additional downloads keep your current selection. Click a model to switch, or use **Manage model** or **…** to update or remove it. Removal affects other apps that share this Ollama library. It keeps notebooks and saved work intact.
 - **General** previews light, dark, and system appearance and shows a live sample of the reading size.
 - **Chat** lets you choose answer length and format, show or hide suggestions, and decide whether to include up to two prior exchanges in follow-ups. Local models vary in how closely they follow style requests. Studio keeps its own formats. Context size applies to both chat and Studio. Start with 8K tokens, lower it if memory is tight, and stay within your model’s limit.
 - Preferences save immediately. Use the reset controls in General or Chat to restore defaults for that section.
@@ -70,7 +70,7 @@ open dist/release/Whichbit.app
 
 The packaging script fetches the pinned Ollama 0.40.26 Darwin distribution from its official release, checks SHA-256 and includes the runtime licenses. It signs and strictly verifies a temporary staged copy before copying to the workspace. Synced folders may attach Finder metadata that fails strict verification. Use the installed copy outside the synced folder. For development, open Package.swift in Xcode or run `scripts/swift build`. The bare executable needs an existing local Ollama service.
 
-For the opt-in integration test, start a separate Ollama server with `OLLAMA_HOST=127.0.0.1:11486 OLLAMA_NO_CLOUD=1 .local/ollama/ollama serve` and ensure it has qwen3:4b. Run `WHICHBIT_LIVE=1 scripts/swift test`. The test uses only the included fictional source texts.
+For the opt-in integration test, start a separate Ollama server with `OLLAMA_HOST=127.0.0.1:11486 OLLAMA_NO_CLOUD=1 .local/ollama/ollama serve` and ensure it has gemma4:12b. Run `WHICHBIT_LIVE=1 scripts/swift test`. Set `WHICHBIT_TEST_MODEL=gpt-oss:20b` to test that model instead. The test uses only the included fictional source texts.
 
 See [the design notes](DESIGN.md) for the product research and scope, and [testing](TESTING.md) for instructions on generating a visual review.
 

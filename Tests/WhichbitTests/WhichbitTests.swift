@@ -52,14 +52,22 @@ import Foundation
 @Test(.enabled(if: ProcessInfo.processInfo.environment["WHICHBIT_LIVE"] != nil))
 func live() async throws {
     let api = Ollama(port:11486)
-    let model = "qwen3:4b"
+    let model = ProcessInfo.processInfo.environment["WHICHBIT_TEST_MODEL"] ?? "gemma4:12b"
     #expect(try await api.models().contains { $0.name == model })
     let q = "How many millimeters of water did the gauges under the canopy collect in the rainless week? Cite the passage."
     let refs = try await Retrieval.retrieve(.sample,query:q,overview:false,context:8192)
     let reply = try await api.generate(model:model,format:nil,focus:q,evidence:refs,history:[],context:8192,limit:4) { _ in }
     print("LIVE answer",reply.suffix(160)); #expect(!reply.contains("</think>"))
     #expect(reply.contains("12"))
-    #expect(!References.numbers(reply,count:refs.count).isEmpty)
+    #expect(References.numbers(reply,count:refs.count).contains { refs[$0-1].text.contains("12 millimeters") })
+    let comparison = [
+        Evidence(source:UUID(),title:"Grove",location:"July",text:"The grove team recorded 12 mm of fog drip in July."),
+        Evidence(source:UUID(),title:"Ridge",location:"July",text:"The ridge team measured 7 mm of fog drip in July.")
+    ]
+    let difference = try await api.generate(model:model,format:nil,focus:"Compare the two July measurements. Report both amounts with separate citations. Is there enough evidence to compare August?",evidence:comparison,history:[],context:8192,limit:3) { _ in }
+    print("LIVE comparison",difference.prefix(500))
+    #expect(difference.contains("12") && difference.contains("7"))
+    #expect(References.numbers(difference,count:2) == [1,2])
     let style = ChatStyle(length:"Brief",layout:"Bullets",followUps:false)
     let styled = try await api.generate(model:model,format:nil,focus:q,evidence:refs,history:[],context:8192,limit:4,style:style) { _ in }
     print("LIVE custom style",styled.prefix(160))

@@ -12,7 +12,7 @@ tabs.addEventListener('click', event => {
   if (!selected) return
   const shot = selected.dataset.shot
   for (const button of tabs.children) button.setAttribute('aria-pressed', String(button === selected))
-  screenImage.src = '/' + shot + '.webp?v=2'
+  screenImage.src = '/' + shot + '.webp?v=4'
   screenImage.alt = selected.textContent + ' in Whichbit. ' + captions[shot]
   document.querySelector('#caption').textContent = captions[shot]
 })

@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct WhichbitApp: App {
-    @State private var desk = Desk()
+    @State private var desk = Desk(preferences:.standard)
     @AppStorage("appearance") private var appearance = "System"
     var body: some Scene {
         Window("Whichbit",id:"folio") {
@@ -24,22 +24,22 @@ struct WhichbitApp: App {
                         Divider()
                         Button("Add Sources…") { desk.page = .notebook; desk.fly = .add }.keyboardShortcut("i")
                         Button("Export Notebook…") { desk.backup() }.keyboardShortcut("e",modifiers:[.command,.shift])
-                    }.disabled(desk.busy)
-                    Button("Search Notebook") { desk.page = .notebook; desk.fly = .search }.keyboardShortcut("k")
-                    Button("New Note") { desk.show(.note(nil)) }.keyboardShortcut("n",modifiers:[.command,.shift])
+                    }.disabled(desk.busy || desk.settingUp)
+                    Button("Search Notebook") { desk.page = .notebook; desk.fly = .search }.keyboardShortcut("k").disabled(desk.settingUp)
+                    Button("New Note") { desk.show(.note(nil)) }.keyboardShortcut("n",modifiers:[.command,.shift]).disabled(desk.settingUp)
                 }
                 CommandGroup(replacing:.appSettings) {
-                    Button("Settings…") { desk.settings() }.keyboardShortcut(",")
+                    Button("Settings…") { desk.settings() }.keyboardShortcut(",").disabled(desk.settingUp)
                 }
                 CommandMenu("Notebook") {
                     Button("Go Back") { desk.navigate(.back) }.keyboardShortcut("[").disabled(!desk.canNavigate(.back))
                     Button("Go Forward") { desk.navigate(.forward) }.keyboardShortcut("]").disabled(!desk.canNavigate(.forward))
-                    Button("Back or Dismiss") { desk.back() }.keyboardShortcut(.escape,modifiers:[])
-                        .disabled(!desk.canGoBack || desk.renamingTitle)
+                    Button("Back or Dismiss") { if desk.settingUp { desk.finishSetup() } else { desk.back() } }.keyboardShortcut(.escape,modifiers:[])
+                        .disabled(!desk.settingUp && (!desk.canGoBack || desk.renamingTitle))
                     Divider()
-                    Button("Toggle Sidebar") { desk.fly = nil; desk.showSources.toggle() }.keyboardShortcut("1").disabled(desk.page != .notebook)
-                    Button("Toggle Studio") { desk.toggleStudio() }.keyboardShortcut("2")
-                    Button("New Chat") { desk.startChat() }.keyboardShortcut("t").disabled(desk.busy)
+                    Button("Toggle Sidebar") { desk.fly = nil; desk.showSources.toggle() }.keyboardShortcut("1").disabled(desk.settingUp || desk.page != .notebook)
+                    Button("Toggle Studio") { desk.toggleStudio() }.keyboardShortcut("2").disabled(desk.settingUp)
+                    Button("New Chat") { desk.startChat() }.keyboardShortcut("t").disabled(desk.busy || desk.settingUp)
                     Divider()
                     Button("Stop") { desk.job?.cancel() }.keyboardShortcut(".").disabled(!desk.busy)
                 }
@@ -100,10 +100,16 @@ struct Root: View {
         ZStack {
             Color.paper
             Group {
-                switch desk.page {
-                case .notebook: workspace
-                case .settings: SettingsPage(desk:desk)
-                case .library: LibraryPage(desk:desk)
+                if desk.settingUp {
+                    ScrollViewReader { proxy in
+                        ModelsPage(desk:desk,scroll:proxy,engine:desk.engine)
+                    }
+                } else {
+                    switch desk.page {
+                    case .notebook: workspace
+                    case .settings: SettingsPage(desk:desk)
+                    case .library: LibraryPage(desk:desk)
+                    }
                 }
             }.transition(.opacity)
                 .allowsHitTesting(desk.fly == nil)
@@ -113,6 +119,7 @@ struct Root: View {
         .foregroundStyle(Color.ink).font(.ui)
         .frame(minWidth:965,minHeight:620)
         .background(TitlebarLayout(desk:desk))
+        .animation(motion,value:desk.settingUp)
         .animation(motion,value:desk.page)
         .animation(motion,value:desk.showStudio)
         .animation(motion,value:desk.showSources)
@@ -151,12 +158,12 @@ struct Root: View {
         .overlay { if dropping { dropTarget } }
         .ignoresSafeArea(.container,edges:desk.isFullScreen ? [] : .top)
         .dropDestination(for:URL.self) { urls,_ in
-            guard !desk.busy,desk.page == .notebook else { return false }
+            guard !desk.settingUp,!desk.busy,desk.page == .notebook else { return false }
             let files = urls.filter(\.isFileURL)
             if files.count == 1 && files[0].pathExtension == "folio" { desk.message("Use File → Restore Notebook"); return true }
             if let web = urls.first, !web.isFileURL { desk.address = web.absoluteString; desk.showLinkEntry(); return true }
             desk.files(files); return !files.isEmpty
-        } isTargeted: { dropping = $0 && !desk.busy && desk.page == .notebook }
+        } isTargeted: { dropping = $0 && !desk.settingUp && !desk.busy && desk.page == .notebook }
     }
 
     var hasError: Bool { desk.error != nil || desk.savingError != nil }

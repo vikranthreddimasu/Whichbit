@@ -39,7 +39,7 @@ nav{position:sticky;top:0;background:var(--paper);padding:16px 0;gap:22px;overfl
 h2{margin:44px 0 28px;scroll-margin-top:66px}h3{font-size:15px;font-weight:500;margin:25px 0 13px}
 section{display:grid;grid-template-columns:1fr 1fr;gap:2vw;margin-bottom:38px}section img{display:block;width:100%;border-radius:12px;box-shadow:0 2px 10px #0001}
 @media(max-width:800px){section{grid-template-columns:1fr}}
-</style></head><body><header><img src="icon.png" alt=""><div><h1>Whichbit 1.6.0</h1>
+</style></head><body><header><img src="icon.png" alt=""><div><h1>Whichbit 1.7.0</h1>
 <p>Sample notebook · Light and dark mode · Select a view for full resolution</p></div></header><nav>''']
 html.extend(f'<a href="#{group}">{group}</a>' for group in groups)
 html.append('</nav>')

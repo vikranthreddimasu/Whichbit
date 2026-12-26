@@ -42,10 +42,12 @@ struct ModelsPage: View {
         expanded = nil
         custom = false
         tag = ""
-        engine.pull(name)
+        engine.pull(name,selectWhenReady:desk.settingUp)
     }
     var body: some View {
-        if desk.explorer.open {
+        if desk.settingUp {
+            welcome
+        } else if desk.explorer.open {
             if !engine.online { Text("Ollama is offline. Refresh the connection to download a model.").muted() }
             if let activity = engine.activity { feedback(activity) }
             LibraryBrowser(browser:desk.explorer,desk:desk,mac:mac,download:start)
@@ -160,13 +162,70 @@ struct ModelsPage: View {
             }.padding(.horizontal,16).frame(height:48).box(.paper,radius:12)
         }.buttonStyle(HoverStyle(corner:12)).help("Load the public library from ollama.com")
     }
+    private var setupHint: String {
+        switch engine.activity {
+        case .downloading: "Keep Whichbit open. You can explore the notebook while your model downloads."
+        case .complete: "Your model is ready. Try a question in the sample notebook."
+        case .failed,.cancelled: "Retry the download or dismiss it to choose another model."
+        default: "Choose a task and we’ll suggest a model that runs on your Mac."
+        }
+    }
+
+    private var welcome: some View {
+        VStack(spacing:0) {
+            Color.clear.frame(height:WindowMetrics.header).background(WindowDragGestureView())
+            Spacer(minLength:0)
+            VStack(spacing:24) {
+                WhichbitMark().stroke(Color.muted,style:StrokeStyle(lineWidth:2.6,lineCap:.round,lineJoin:.round))
+                    .frame(width:44,height:44).accessibilityHidden(true)
+                VStack(spacing:9) {
+                    Text("Welcome to Whichbit").pageHeading()
+                    Text(setupHint)
+                        .font(.ui).foregroundStyle(Color.muted)
+                }
+                if let activity = engine.activity {
+                    feedback(activity)
+                } else if engine.checking {
+                    HStack { ProgressView().controlSize(.small); Text("Checking this Mac…").muted() }
+                } else if !engine.online {
+                    SettingRow(title:"Couldn’t connect to Ollama",detail:engine.issue) {
+                        Action("Try again","arrow.clockwise") { Task { await engine.refresh() } }
+                    }
+                } else {
+                    guide
+                }
+                HStack {
+                    if case .complete = engine.activity {
+                        EmptyView()
+                    } else {
+                        Action(engine.activity == nil ? "Set up later" : "Open notebook",nil,.quiet) {
+                            desk.finishSetup()
+                        }
+                    }
+                    Spacer()
+                    Action("Local model settings","chevron.right",.quiet) {
+                        desk.finishSetup()
+                        desk.settings(.models)
+                    }
+                }
+            }.frame(width:620)
+            Spacer(minLength:WindowMetrics.header)
+        }.frame(maxWidth:.infinity,maxHeight:.infinity)
+            .onAppear { checkDisk() }
+            .onChange(of:engine.activity) { _,_ in checkDisk() }
+    }
+
     private var recommendation: ModelPick? {
         desk.explorer.goal.pick(mac:mac,models:engine.models,current:engine.model)
     }
 
     var guide: some View {
         return VStack(alignment:.leading,spacing:12) {
-            Text("What do you want to do most?").font(.heading)
+            HStack {
+                Text("What will you use Whichbit for?").font(.heading)
+                Spacer()
+                Text("\(memory) GB memory").muted()
+            }
             ChoiceBar(options:ModelGoal.allCases.map(\.rawValue),selected:Binding(
                 get:{ desk.explorer.goal.rawValue },
                 set:{ desk.explorer.goal = ModelGoal(rawValue:$0) ?? .everyday }
@@ -174,10 +233,18 @@ struct ModelsPage: View {
             if let pick = recommendation {
                 VStack(alignment:.leading,spacing:8) {
                     HStack(spacing:12) {
-                        Text(pick.installed?.label ?? pick.choice.title).font(.itemTitle).lineLimit(1).truncationMode(.middle)
+                        VStack(alignment:.leading,spacing:3) {
+                            Text(pick.installed?.label ?? pick.choice.title).font(.itemTitle).lineLimit(1).truncationMode(.middle)
+                            Text(pick.choice.attribution).muted()
+                        }
                         Spacer(minLength:0)
                         if let model = pick.installed {
-                            if model.name == engine.model {
+                            if desk.settingUp {
+                                Action("Use model","checkmark",.primary) {
+                                    engine.model = model.name
+                                    desk.finishSetup()
+                                }.disabled(locked)
+                            } else if model.name == engine.model {
                                 Label("Already in use",systemImage:"checkmark.circle").font(.control).foregroundStyle(Color.good).fixedSize()
                             } else {
                                 Action("Use model",nil,.primary) {
@@ -192,10 +259,10 @@ struct ModelsPage: View {
                         }
                     }
                     Text(pick.reason).font(.ui).lineSpacing(3).fixedSize(horizontal:false,vertical:true)
-                    Text(pick.installed != nil ? "This model should run comfortably on your Mac. No download needed." :
-                         "Should fit comfortably on this Mac." + (engine.models.isEmpty ? " Whichbit will select it when it’s ready." : " You can switch when it’s ready."))
+                    Text(pick.installed != nil ? "Already on this Mac. No download needed." :
+                         (desk.settingUp || !engine.ready ? "Whichbit will select it after download. Your files stay on this Mac." : "Your current model stays active until you switch."))
                         .muted().lineSpacing(2).fixedSize(horizontal:false,vertical:true)
-                    if let model = pick.installed, engine.models.count == 1 {
+                    if !desk.settingUp, let model = pick.installed, engine.models.count == 1 {
                         let open = expanded == model.name
                         Button {
                             confirming = false
@@ -218,7 +285,7 @@ struct ModelsPage: View {
                     "Free up some storage, then refresh to check again." :
                     "Reduce the context window in Chat settings to leave more memory for a model.") {
                     if needsDisk { Action("Check again","arrow.clockwise") { checkDisk() } }
-                    else { Action("Chat settings") { desk.pref = .chat } }
+                    else { Action("Chat settings") { if desk.settingUp { desk.finishSetup() }; desk.settings(.chat) } }
                 }
             }
         }
@@ -252,7 +319,7 @@ struct ModelsPage: View {
                         .disabled(locked || exists || name == nil)
                 }
                 if tag.trimmed.isEmpty {
-                    Text("Enter a local chat model, for example qwen3:4b.").muted()
+                    Text("Enter a local chat model, for example gemma4:12b.").muted()
                 } else if exists {
                     Text("Already installed. Choose it under On this Mac.").muted()
                 } else if let name {
@@ -286,7 +353,11 @@ struct ModelsPage: View {
                     if engine.model != state.tag {
                         Action("Use model",nil,.primary) { engine.model = state.tag; engine.activity = nil }.disabled(desk.busy)
                     } else {
-                        Action("Done","checkmark",.primary) { engine.activity = nil; desk.settingsSearch = ""; desk.explorer.close(); desk.back() }
+                        Action(desk.settingUp ? "Get started" : "Done","checkmark",.primary) {
+                            engine.activity = nil
+                            if desk.settingUp { desk.finishSetup() }
+                            else { desk.settingsSearch = ""; desk.explorer.close(); desk.back() }
+                        }
                     }
                     dismiss
                 }

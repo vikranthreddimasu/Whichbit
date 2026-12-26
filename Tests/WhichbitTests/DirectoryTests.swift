@@ -52,7 +52,7 @@ enum CatalogFixture {
     let short = RegistryVersion(id:"short:1b",mb:700,size:"700 MB",context:"2K",digest:"xyz")
     #expect(mac.fit(short) == .context)
     browser.query = "summarize my PDFs"
-    #expect(browser.results(mac).count == 3)
+    #expect(browser.results(mac).count == 2)
     browser.clear()
     browser.filter = .fits
     #expect(browser.results(mac).map(\.id) == ["qwen3","llama3.2","gemma3"])
@@ -67,7 +67,13 @@ enum CatalogFixture {
     #expect(browser.open && browser.selected == nil && browser.query == "qwen3:4b")
     browser.back()
     #expect(!browser.open)
-    #expect(CatalogFixture.versions.highlights(for:mac).first?.id == "qwen3:4b")
+    #expect(CatalogFixture.versions.highlights(for:mac).isEmpty)
+    let deep = RegistryVersion(id:"deepseek-r1:1b",mb:900,size:"900 MB",context:"32K",digest:"d")
+    #expect([deep].highlights(for:mac).isEmpty)
+    let gemma = RegistryVersion(id:"gemma4:12b",mb:8022,size:"8 GB",context:"128K",digest:"g")
+    #expect([gemma].highlights(for:mac).first?.id == gemma.id)
+    let small = RegistryVersion(id:"gemma4:e2b",mb:4600,size:"4.6 GB",context:"128K",digest:"e")
+    #expect([small,gemma].highlights(for:mac,preferred:gemma.id).first?.id == gemma.id)
     mac.context = 32768
     #expect(mac.fit(5200) == .tight)
     mac.freeBytes = 200_000_000
@@ -81,10 +87,12 @@ func liveDirectory() async throws {
     #expect(index.count > 100)
     #expect(index.contains { $0.id == "qwen3" && $0.traits.contains("thinking") && $0.sizes.contains("4b") })
     #expect(index.contains { $0.id == "nomic-embed-text" && $0.restriction != nil })
-    for name in ["qwen3","gemma3","gpt-oss","llama3.2","smollm2"] {
+    for name in ["qwen3","gemma3","gemma4","gpt-oss","llama3.2","smollm2"] {
         let versions = try await OllamaDirectory.versions(OllamaDirectory.fetch(name),family:name)
         print(name,versions.count,"tags,",versions.filter(\.canPull).count,"local")
-        for v in versions where ModelChoice.all.contains(where: { $0.id == v.id }) { #expect(v.canPull) }
+        for model in ModelChoice.all where model.id.hasPrefix(name + ":") {
+            #expect(versions.contains { $0.id == model.id && $0.canPull })
+        }
         #expect(versions.contains { $0.canPull && $0.id.hasPrefix(name + ":") })
         if name == "qwen3" { #expect(versions.contains { $0.id == "qwen3:4b" && $0.canPull }) }
         if name == "smollm2" { #expect(versions.contains { $0.id == "smollm2:135m" && $0.canPull }) }
