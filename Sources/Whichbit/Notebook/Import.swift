@@ -32,16 +32,20 @@ enum Importer {
         try VNImageRequestHandler(cgImage: image).perform([request])
         return request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n") ?? ""
     }
-    static func pdf(_ data: Data) throws -> [Page] {
+    static func pdf(_ data: Data, progress: @Sendable (String) -> Void = { _ in }) throws -> [Page] {
         guard let doc = PDFDocument(data: data), !doc.isLocked else { throw Problem("This PDF is protected or unreadable. Import an unlocked copy.") }
         var pages = [Page]()
         var extracted = 0
         for i in 0..<doc.pageCount {
             try Task.checkCancellation()
+            progress("Reading page \(i+1) of \(doc.pageCount)")
             guard let page = doc.page(at: i) else { continue }
             let text = try autoreleasepool {
                 var text = page.string?.trimmed ?? ""
                 if text.count < 15, let image = page.thumbnail(of: NSSize(width: 1800, height: 2200), for: .cropBox).cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                    progress("Scanning page \(i+1) of \(doc.pageCount)")
+                    let interval = Performance.begin("OCR")
+                    defer { Performance.end("OCR",interval) }
                     let result = try ocr(image)
                     if result.count > text.count { text = result }
                 }
@@ -97,12 +101,25 @@ enum Importer {
     }
 
     @concurrent static func file(_ url: URL) async throws -> Source {
+        try await extract(url,data:bytes(url))
+    }
+
+    @concurrent static func bytes(_ url: URL) async throws -> Data {
         let suffix = url.pathExtension.lowercased()
         guard extensions.contains(suffix) else { throw Problem("This file type is unsupported. Export it as PDF or text.") }
         guard (try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0) <= byteLimit else { throw Problem("File exceeds 64 MB.") }
+        let data = try Data(contentsOf:url,options:.mappedIfSafe)
+        guard data.count <= byteLimit else { throw Problem("File exceeds 64 MB.") }
+        return data
+    }
+
+    @concurrent static func extract(_ url: URL,data: Data,progress: @escaping @Sendable (String) -> Void = { _ in }) async throws -> Source {
+        try Task.checkCancellation()
+        let interval = Performance.begin("Extract")
+        defer { Performance.end("Extract",interval) }
+        let suffix = url.pathExtension.lowercased()
         let title = url.deletingPathExtension().lastPathComponent
-        let data = try Data(contentsOf:url, options:.mappedIfSafe)
-        if suffix == "pdf" { return try make(title, "PDF", pdf(data)) }
+        if suffix == "pdf" { return try make(title, "PDF", pdf(data,progress:progress)) }
         var text: String
         var kind = suffix.uppercased()
         switch suffix {

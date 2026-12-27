@@ -13,28 +13,6 @@ extension Desk {
         book.example = false
         if persist { save() }
     }
-    func files(_ urls: [URL]) {
-        guard !busy, !urls.isEmpty else { return }
-        fly = nil
-        run("Reading files…") { [unowned self] in
-            var failures = [String]()
-            let width = ProcessInfo.processInfo.physicalMemory <= 8 * 1024 * 1024 * 1024 ? 1 : 2
-            for start in stride(from:0,to:urls.count,by:width) {
-                try Task.checkCancellation()
-                let end = min(start+width,urls.count)
-                activity = "Reading " + String(start+1) + " of " + String(urls.count) + " · " + urls[start].lastPathComponent
-                let batch = await Importer.batch(Array(urls[start..<end]))
-                for (offset,result) in batch.enumerated() {
-                    try Task.checkCancellation()
-                    do { try add(result.get()) }
-                    catch { failures.append(urls[start+offset].lastPathComponent + " — " + error.localizedDescription) }
-                }
-            }
-            try Task.checkCancellation()
-            if !failures.isEmpty { self.error = failures.joined(separator:"\n") }
-            else { message(urls.count == 1 ? "Source added" : "\(urls.count) sources added") }
-        }
-    }
     func chooseFiles() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = Importer.extensions.compactMap { UTType(filenameExtension:$0) }

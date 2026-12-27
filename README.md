@@ -34,8 +34,8 @@ To update, quit any previous version and replace the app in Applications. The or
 
 1. **Choose a task.** Review one suggestion based on your Mac’s memory, available storage and context size. Download a model, select an installed one or set up later. Whichbit suggests Gemma 4 12B for everyday research and GPT-OSS 20B for comparisons when they fit. [See model choices](docs/models.md).
 2. **Add sources.** Try the fictional Redwood Forests notebook or press **⌘N**. Drop in files, paste text or import a public HTTPS page. Open Sources with **⌘3** to search, read and select material for every chat in the notebook.
-3. **Ask a question.** Press Return to send. Click a citation to read the passage. Use **Save to notes** to edit an answer. Start a separate conversation with **⌘T**.
-4. **Create something.** Open Studio with **⌘2**. Choose a tool, a focus and a length. Find results under Saved. Export Markdown, PDF or structured CSV where available, or reuse an output as a source. Audio overviews use macOS voices and export as scripts.
+3. **Ask a question.** Press Return to send. Click a citation to read the passage. Use **Create note…** to edit, preview and save an answer. Start a separate conversation with **⌘T**.
+4. **Create something.** Open Studio with **⌘2**. Choose a tool, a focus and a length. Use the source picker to override the notebook selection for this creation. Find results under Saved. Export Markdown, PDF or structured CSV where available, or reuse an output as a source. Audio overviews use macOS voices and export as scripts.
 
 ## Your data
 

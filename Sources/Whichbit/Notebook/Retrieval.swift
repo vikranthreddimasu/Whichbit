@@ -163,6 +163,8 @@ actor PassageIndex {
     }
 
     func search(_ book: Notebook, query: String, budget: Int, overview: Bool, semantic: Bool = false) throws -> [Evidence] {
+        let interval = Performance.begin("Rank sources")
+        defer { Performance.end("Rank sources",interval) }
         if pressure == nil {
             let monitor = DispatchSource.makeMemoryPressureSource(eventMask:[.warning,.critical])
             monitor.setEventHandler { [weak self] in Task { await self?.clear() } }
@@ -171,7 +173,8 @@ actor PassageIndex {
         }
         var passages = [Passage]()
         var workingBytes = 0
-        for source in book.selected {
+        let selected = book.selected
+        for (offset,source) in selected.enumerated() {
             try Task.checkCancellation()
             tick += 1
             let key = Key(book:book.id,source:source.id,revision:source.revision)
@@ -186,7 +189,17 @@ actor PassageIndex {
                     entry.passages[i].features = features
                 }
                 try Task.checkCancellation()
-                if workingBytes + entry.bytes > limit { break }
+                if workingBytes + entry.bytes > limit {
+                    // Retain already split passages, even when the index cannot
+                    // cache this selection. Score computes missing features.
+                    passages.append(contentsOf:entry.passages)
+                    for remaining in selected.dropFirst(offset + 1) {
+                        try Task.checkCancellation()
+                        passages.append(contentsOf:Retrieval.split(remaining))
+                    }
+                    try Task.checkCancellation()
+                    return Retrieval.score(passages,query:query,budget:budget,overview:overview,semantic:semantic)
+                }
                 while usedBytes + entry.bytes > limit, let victim = entries.min(by:{ $0.value.used < $1.value.used }) {
                     usedBytes -= victim.value.bytes
                     entries.removeValue(forKey:victim.key)

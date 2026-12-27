@@ -218,8 +218,16 @@ import Testing
         try await capture("conversation",width:1440,height:900)
         desk.pending = "Does this hold for all seasons?"
         desk.activity = "Reading sources…"
+        desk.destination = desk.currentRow
+        desk.requestID = UUID()
         desk.job = Task {}
         try await capture("waiting")
+        desk.streaming = String(repeating:"**Observations**\n\nWater collects on needles [1].\n\n",count:12)
+        desk.activity = "Writing answer · 4 of 5 sources"
+        try await capture("streaming",width:965,height:620)
+        desk.streaming = ""
+        desk.destination = nil
+        desk.requestID = nil
         desk.job = nil; desk.activity = ""; desk.pending = ""
         desk.show(.source(sample.sources[1].id),query:"millimeters")
         try await capture("reader",width:1270)

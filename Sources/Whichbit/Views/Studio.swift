@@ -100,27 +100,24 @@ struct GenerationPanel: View {
                         IconButton("plus","More items") { limit += 1 }.disabled(limit >= 10)
                     }
                 }
-                SettingRow(title:"Sources") {
+                SettingRow(title:desk.studioSelection == nil ? "Notebook sources" : "This creation") {
                     Button { desk.openFly(.studioScope) } label: {
-                        HStack { Text("\(desk.book.selected.count) selected"); Image(systemName:"chevron.down").font(.caption) }.muted().padding(5)
+                        HStack { Text("\(desk.studioSources.count) selected"); Image(systemName:"chevron.down").font(.caption) }.muted().padding(5)
                     }.buttonStyle(HoverStyle()).trigger(.studioScope)
                 }
             }
             Spacer(minLength:0)
             if desk.showingJob && desk.activeFormat == format {
-                HStack {
-                    ProgressView().controlSize(.small); Text(desk.activity).muted(); Spacer()
-                    Action("Stop") { desk.job?.cancel() }
-                }
+                Label("You can keep working while this saves to Studio.",systemImage:"info.circle").muted()
             } else {
                 HStack {
                     Button { desk.settings(.models) } label: {
                         Label(desk.engine.ready ? desk.engine.displayName:"Set up model",systemImage:"cpu")
                     }.buttonStyle(HoverStyle()).muted()
                     Spacer()
-                    Action(desk.book.selected.isEmpty ? (desk.book.sources.isEmpty ? "Add sources":"Select sources") : "Generate",nil,.primary) {
-                        if desk.book.selected.isEmpty { desk.fly = desk.book.sources.isEmpty ? .add:.studioScope }
-                        else { desk.generate(format,focus:prompt,limit:limit) }
+                    Action(desk.studioSources.isEmpty ? (desk.book.sources.isEmpty ? "Add sources":"Select sources") : "Generate",nil,.primary) {
+                        if desk.studioSources.isEmpty { desk.fly = desk.book.sources.isEmpty ? .add:.studioScope }
+                        else { desk.generate(format,focus:prompt,limit:limit,selection:desk.studioSources) }
                     }.disabled(prompt.count > 1800 || desk.busy)
                 }
             }
@@ -178,7 +175,7 @@ struct Viewer: View {
     var item: Item { output.items[index] }
     var isNote: Bool { output.format == .note }
     var score: Int { answers.filter { output.items[$0.key].detail == $0.value }.count }
-    var draft: String { desk.drafts[output.id.uuidString] ?? output.body }
+    var draft: String { desk.drafts[desk.book.id.uuidString + output.id.uuidString] ?? output.body }
     var body: some View {
         VStack(alignment:.leading,spacing:0) {
             if let ref {
@@ -203,13 +200,13 @@ struct Viewer: View {
                 }.padding(.horizontal,20).padding(.top,10).padding(.bottom,18)
                 if output.format == .audio { player.padding(.horizontal,20).padding(.bottom,15) }
                 if isNote && editing {
-                    WritingArea(text:Binding(get:{ draft },set:{ desk.drafts[output.id.uuidString] = $0 }),prompt:"Write a note…",plain:true,autofocus:true).padding(.horizontal,18)
+                    WritingArea(text:Binding(get:{ draft },set:{ desk.drafts[desk.book.id.uuidString + output.id.uuidString] = $0 }),prompt:"Write a note…",plain:true,autofocus:true).padding(.horizontal,18)
                 } else if [.slides,.cards,.quiz].contains(output.format) { study }
                 else { document }
                 footer
             }
         }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-            .onAppear { editing = isNote && desk.drafts[output.id.uuidString] != nil }
+            .onAppear { editing = isNote && desk.drafts[desk.book.id.uuidString + output.id.uuidString] != nil }
             .onDisappear { narrator.stop() }
     }
     var footer: some View {
@@ -223,21 +220,21 @@ struct Viewer: View {
             Spacer()
             if isNote {
                 if editing {
-                    Action("Cancel",nil,.quiet) { desk.drafts[output.id.uuidString] = nil; editing = false }
+                    Action("Cancel",nil,.quiet) { desk.drafts[desk.book.id.uuidString + output.id.uuidString] = nil; editing = false }
                     Action("Save",nil,.primary) {
                         if let i = desk.book.outputs.firstIndex(where:{ $0.id == output.id }) { desk.book.outputs[i].body = draft.trimmed; desk.save() }
-                        desk.drafts[output.id.uuidString] = nil; editing = false
+                        desk.drafts[desk.book.id.uuidString + output.id.uuidString] = nil; editing = false
                     }.disabled(draft.trimmed.isEmpty).keyboardShortcut("s")
                 } else { Action("Edit","pencil") { editing = true } }
             } else if output.format == .quiz {
-                Text("\(score) of \(answers.count) correct").muted().lineLimit(1)
+                Text(answers.isEmpty ? "No answers yet" : "\(score) of \(answers.count) correct").muted().lineLimit(1)
                 IconButton("arrow.counterclockwise","Reset quiz") { answers = [:]; index = 0 }
             } else { CopyButton(desk:desk,title:"Copy Markdown") { output.markdown } }
         }.padding(.vertical,12).padding(.horizontal,13)
     }
     var player: some View {
         HStack(spacing:10) {
-            Action(narrator.playing && !narrator.paused ? "Pause":"Play",narrator.playing && !narrator.paused ? "pause.fill":"play.fill",.primary) { narrator.start(output) }
+            Action(narrator.paused ? "Resume" : narrator.playing ? "Pause":"Play",narrator.playing && !narrator.paused ? "pause.fill":"play.fill",.primary) { narrator.start(output) }.help("Playback stops when you leave this overview.")
             IconButton("stop.fill","Stop playback") { narrator.stop() }.disabled(!narrator.playing)
             Spacer()
             Text("Speed").muted()
@@ -366,13 +363,13 @@ struct Viewer: View {
                 Text("\(index+1) of \(output.items.count)").monospacedDigit().muted()
                 Spacer()
                 IconButton("chevron.left","Previous") { index -= 1; flipped = false }.disabled(index == 0).keyboardShortcut(.leftArrow,modifiers:[])
-                IconButton(index+1 == output.items.count ? "arrow.counterclockwise":"chevron.right",index+1 == output.items.count ? "Start over":"Next") { index = (index+1) % output.items.count; flipped = false }.keyboardShortcut(.rightArrow,modifiers:[])
+                IconButton(index+1 == output.items.count ? "arrow.counterclockwise":"chevron.right",index+1 == output.items.count ? (output.format == .quiz ? "Review from beginning":"Start over"):"Next") { index = (index+1) % output.items.count; flipped = false }.keyboardShortcut(.rightArrow,modifiers:[])
             }
             GeometryReader { proxy in
                 Capsule().fill(Color.edge).overlay(alignment:.leading) {
                     Capsule().fill(Color.ink).frame(width:proxy.size.width*CGFloat(index+1)/CGFloat(output.items.count))
                 }
-            }.frame(height:3)
+            }.frame(height:3).accessibilityHidden(true)
             ScrollView {
                 VStack(spacing:output.format == .quiz ? 10:19) {
                     Text(item.heading).font(.system(size:output.format == .quiz ? 17:21,weight:.medium)).multilineTextAlignment(output.format == .quiz ? .leading:.center).fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,alignment:output.format == .quiz ? .leading:.center).padding(.bottom,6)
@@ -388,7 +385,9 @@ struct Viewer: View {
                                     Text(answer).multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
                                     Spacer()
                                 }.padding(12).box(revealed && correct ? .good.opacity(0.08) : chosen ? .danger.opacity(0.08) : .paper,radius:10)
-                            }.buttonStyle(HoverStyle()).allowsHitTesting(!revealed)
+                            }.buttonStyle(HoverStyle()).disabled(revealed)
+                                .accessibilityAddTraits(chosen ? .isSelected:[])
+                                .accessibilityValue(revealed ? (correct ? "Correct answer" : chosen ? "Incorrect" : "") : "")
                         }
                         if let chosen = answers[index] {
                             HStack { Text(chosen == item.detail ? "Correct":"Review the source").font(.captionUI); cite(item) }

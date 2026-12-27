@@ -16,7 +16,7 @@ enum Panel: Identifiable {
 enum Drawer: String { case sources = "Sources", studio = "Studio" }
 
 enum PageMode { case notebook, library, settings }
-struct ChatRowID: Hashable {
+struct ChatRowID: Hashable, Codable {
     let notebook: UUID
     let chat: UUID
 }

@@ -12,7 +12,12 @@ struct GenerationRequest: Sendable {
     let context: Int
     let style: ChatStyle
     let api: Ollama
-    var overview: Bool { format != nil || prompt.lowercased().contains("summar") }
+    var overview: Bool {
+        let words = prompt.lowercased().split { !$0.isLetter }.map(String.init)
+        let broad = !Set(words).isDisjoint(with:["summary","summarize","summarise","overview","summaries"])
+            || prompt.localizedCaseInsensitiveContains("main points")
+        return broad || (format != nil && prompt.trimmed.isEmpty)
+    }
 
     func prepare() async throws -> ContextPlan {
         var query = prompt

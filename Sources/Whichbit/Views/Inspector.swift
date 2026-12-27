@@ -43,7 +43,7 @@ struct DetailPanel: View {
                 IconButton("ellipsis","Saved item actions") { desk.openFly(.output) }.trigger(.output)
             }
             IconButton(desk.large ? "arrow.down.right.and.arrow.up.left":"arrow.up.left.and.arrow.down.right",desk.large ? "Return to split view":"Expand") { desk.large.toggle() }
-            IconButton("xmark","Close panel") { desk.dismissDrawer() }
+            IconButton("xmark","Close " + (desk.drawer?.rawValue ?? "panel")) { desk.dismissDrawer() }
         }.frame(height:WindowMetrics.header).padding(.leading,inset && !desk.isFullScreen ? WindowMetrics.controlsInset : WindowMetrics.leading).padding(.trailing,10).background(WindowDragGestureView())
     }
     func title(_ panel: Panel) -> String {
@@ -120,27 +120,19 @@ struct LinkEntry: View {
             HStack {
                 Action("Paste text",nil,.quiet) { desk.show(.paste) }
                 Spacer()
-                Action("Add source","plus",.primary,action:save).disabled(!valid || desk.busy)
+                Action("Add source","plus",.primary,action:save).disabled(!valid || desk.importing)
             }
-        }.padding(16).frame(width:356)
+        }.padding(16).frame(width:356).onChange(of:desk.address) { desk.rememberPaste() }
     }
     func save() {
-        guard valid, !desk.busy else { return }
-        let input = desk.address
-        desk.fly = nil
-        desk.run("Reading web page…") { [desk] in
-            let source = try await Importer.web(input)
-            try Task.checkCancellation()
-            try desk.add(source)
-            if desk.address == input { desk.address = "" }
-            desk.message("Source added")
-        }
+        guard valid, !desk.importing, let url = URL(string:desk.address.trimmed), url.scheme == "https" else { return }
+        desk.files([url])
     }
 }
 
 struct AddPanel: View {
     @Bindable var desk: Desk
-    var canSave: Bool { !desk.busy && !desk.importTitle.trimmed.isEmpty && !desk.importText.trimmed.isEmpty }
+    var canSave: Bool { !desk.importing && !desk.importTitle.trimmed.isEmpty && !desk.importText.trimmed.isEmpty }
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
             Text("Paste text").font(.itemTitle)
@@ -152,12 +144,14 @@ struct AddPanel: View {
                 Action("Add source","plus",.primary,action:save).disabled(!canSave).keyboardShortcut("s")
             }
         }.padding(.horizontal,20).padding(.top,10).padding(.bottom,18)
+            .onChange(of:desk.importText) { desk.rememberPaste() }
+            .onChange(of:desk.importTitle) { desk.rememberPaste() }
     }
     func save() {
         guard canSave else { return }
         do {
             try desk.add(Importer.make(desk.importTitle,"Text",[Page(label:"Text",text:desk.importText.trimmed)]))
-            desk.importText = ""; desk.importTitle = ""; desk.closePanel(); desk.message("Source added")
+            desk.importText = ""; desk.importTitle = ""; desk.rememberPaste(); desk.closePanel(); desk.message("Source added")
         } catch { desk.error = error.localizedDescription }
     }
 }
@@ -165,14 +159,30 @@ struct AddPanel: View {
 struct NotePanel: View {
     @Bindable var desk: Desk
     let turn: Turn?
+    @State private var preview = false
+    @AppStorage("readingSize") private var size = "Default"
     var key: String { desk.book.id.uuidString + (turn?.id.uuidString ?? "new") }
-    var title: String { desk.noteTitles[key] ?? turn?.question.limited(80) ?? "" }
+    var title: String { desk.noteTitles[key] ?? turn?.question.limited(48) ?? "" }
     var value: String { desk.drafts[key] ?? turn?.answer ?? "" }
     var body: some View {
         VStack(spacing:14) {
             TextField("Note title",text:Binding(get:{ title },set:{ desk.noteTitles[key] = $0 }),prompt:Text(""),axis:.vertical).lineLimit(1...3)
                 .textFieldStyle(.plain).fieldHint("Note title",empty:title.isEmpty).font(.itemTitle)
-            WritingArea(text:Binding(get:{ value },set:{ desk.drafts[key] = $0 }),prompt:"Start writing…",plain:true)
+            HStack {
+                Text("Draft").font(.sectionLabel).foregroundStyle(Color.muted)
+                Spacer()
+                Action(preview ? "Edit" : "Preview",preview ? "pencil":"eye",.quiet) { preview.toggle() }
+            }
+            if preview {
+                ScrollView {
+                    Text(References.format(value,count:turn?.evidence.count ?? 0))
+                        .font(.reading(size)).lineSpacing(5).textSelection(.enabled)
+                        .frame(maxWidth:.infinity,alignment:.leading)
+                        .environment(\.openURL,OpenURLAction { _ in .discarded })
+                }
+            } else {
+                WritingArea(text:Binding(get:{ value },set:{ desk.drafts[key] = $0 }),prompt:"Start writing…",plain:true,autofocus:true)
+            }
             HStack {
                 if !value.isEmpty { Text("\(value.split(whereSeparator:\.isWhitespace).count) words").muted() }
                 Spacer()

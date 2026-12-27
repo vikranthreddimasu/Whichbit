@@ -64,3 +64,15 @@ The optimized benchmark on an Apple M5 Pro using the 1.8.2 codebase produced the
 The cold query includes splitting and building features. Indexing shifts work to first use. The memory figures are process high-water marks in the test runner. They are not a bound on total application memory. Library measurements exclude rendering and model startup. The import fixture did not exercise OCR. No installed model was available for live answer quality or first-token measurements.
 
 The 7.81 MB notebook grew to 8.94 MB with 50 repeated-evidence turns and 50 Studio outputs, and 8.99 MB with varied evidence. The test did not justify replacing v1 JSON or interning excerpts. Keep checking these costs with larger histories. The title-first search and bounded scans met the synthetic target without a second persistent copy of the source text.
+
+## Research workflow regression checks
+
+Run `scripts/swift test --filter WorkflowTests` for isolated tests covering recovery, routing, cancellation, duplicate extraction and scoped search. No model is needed for the default suite.
+
+For a local benchmark, point `WHICHBIT_SCAN_FIXTURE` at a directory containing a synthetic eight-page image-only Scan.pdf and short Orchid.txt. Run `scripts/swift test -c release --filter measureTimeToFirstSource`. It prints first source publication, completion and repeat-import timings. The two-worker fixture deliberately starts the scan first and submits a synthetic answer against the ready text. It checks saved evidence, source order and extraction count. Use a scan slow enough to overlap the text import. Compare identical fixtures, recording cold runs separately. These timings exclude screen painting.
+
+With a local server on port 11486 as described above, run `WHICHBIT_LIVE_STUDIO=1 scripts/swift test -c release --filter liveStudioWorkflows`. This exercises all generation formats against the fictional notebook, including output decoding and PDF, Markdown and CSV rendering. It does not exercise an export dialog or assess factual quality.
+
+Use Instruments Points of Interest with subsystem studio.folio.localnotebook and category Research. Compare Import, Extract, OCR, Source ready, Rank sources, Context ready, First content, Stream visible, Result published and Persist notebook. Stream visible is a SwiftUI appearance marker. Check actual display and stalls separately using a frame capture. Signposts use static stage names only.
+
+Exercise scrolling up, text selection and Jump to latest while a long answer streams. Switch to another chat and check its Send control cannot stop the original answer. Verify navigation to the named job, A failing while typing B, clean quit and forced restart. Test VoiceOver, full keyboard access, increased contrast and reduced motion in compact, expanded and full-screen layouts. Test failed writes with a disposable library only.

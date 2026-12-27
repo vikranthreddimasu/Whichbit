@@ -153,6 +153,8 @@ final class NotebookStore: Sendable {
     private func write(_ id: UUID) {
         guard let item = state.withLock({ $0.pending[id] }) else { return }
         do {
+            let interval = Performance.begin("Persist notebook")
+            defer { Performance.end("Persist notebook",interval) }
             try library.save(item.book)
             state.withLock {
                 $0.writes += 1
@@ -174,6 +176,12 @@ final class NotebookStore: Sendable {
         writer.sync {
             for id in state.withLock({ Array($0.pending.keys) }) { write(id) }
         }
+    }
+
+    /// Called only after the user explicitly abandons a failed quit-time save.
+    /// Delayed debounce callbacks must not try that revision again.
+    func discardPendingOnExit() {
+        writer.sync { state.withLock { $0.pending.removeAll() } }
     }
 
     func restore(_ url: URL) throws -> Notebook {

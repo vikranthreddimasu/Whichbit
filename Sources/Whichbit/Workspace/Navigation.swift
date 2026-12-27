@@ -133,16 +133,16 @@ extension Desk {
         if panel == nil { readingHistory.record(nil,chat:book.chatID,query:"",passage:nil) }
         resetConversationView()
         book.setCurrent(chat)
-        question = destination == currentRow && chat.draft == recoveryPrompt ? "" : (chat.draft ?? "")
+        question = journal.state.composers[currentRow] ?? (destination == currentRow && chat.draft == recoveryPrompt ? "" : (chat.draft ?? ""))
         save()
     }
     private func storeCurrent() {
         var current = book.currentChat
         current.draft = persistedDraft
-        if !current.isBlank || destination == currentRow { book.history = [current] + (book.history ?? []) }
+        if !current.isBlank || destination == currentRow || !interrupted.isEmpty { book.history = [current] + (book.history ?? []) }
     }
     func archiveChat() {
-        guard !navigationBlocked, destination == currentRow || !book.turns.isEmpty || book.chatName != nil || book.chatPinned == true || !question.trimmed.isEmpty else { return }
+        guard !navigationBlocked, destination == currentRow || !interrupted.isEmpty || !book.turns.isEmpty || book.chatName != nil || book.chatPinned == true || !question.trimmed.isEmpty else { return }
         storeCurrent()
         activate(ConversationLog(turns:[],date:Date()))
     }
@@ -186,6 +186,7 @@ extension Desk {
     func deleteChat(_ row: ChatRowID) {
         guard !busy, chat(at:row) != nil else { return }
         if row.notebook == book.id { deleteChat(row.chat); return }
+        journal.forget(row)
         updateOther(row.notebook) { target in
             if target.chatID == row.chat {
                 let next = target.history?.first ?? ConversationLog(turns:[])
@@ -198,6 +199,7 @@ extension Desk {
     }
     func deleteChat(_ id: UUID) {
         guard !busy else { return }
+        journal.forget(ChatRowID(notebook:book.id,chat:id))
         if book.chatID == id {
             let next = book.history?.first ?? ConversationLog(turns:[])
             book.history?.removeAll { $0.id == next.id }

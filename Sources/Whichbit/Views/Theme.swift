@@ -193,6 +193,7 @@ struct Entry: View {
     }
 }
 struct WritingArea: View {
+    @AppStorage("readingSize") private var readingSize = "Default"
     @Binding var text: String
     let prompt: String
     var plain = false
@@ -203,7 +204,7 @@ struct WritingArea: View {
             TextEditor(text:$text).accessibilityLabel(prompt).scrollContentBackground(.hidden).focused($focus)
                 .padding(.vertical,10).padding(.horizontal,7)
             if text.isEmpty { Text(prompt).foregroundStyle(Color.faint).padding(.horizontal,12).padding(.vertical,10).allowsHitTesting(false).accessibilityHidden(true) }
-        }.font(plain ? .reading:.ui).lineSpacing(4)
+        }.font(plain ? .reading(readingSize):.ui).lineSpacing(4)
             .box(plain ? .paper:.soft,focused:focus)
             .task { if autofocus { await Task.yield(); focus = true } }
     }

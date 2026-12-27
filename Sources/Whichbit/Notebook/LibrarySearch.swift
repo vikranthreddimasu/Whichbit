@@ -74,3 +74,23 @@ struct LibraryHit: Identifiable, Sendable {
         return titles + details
     }
 }
+
+enum SourceSearch {
+    @concurrent static func find(_ query: String,in sources: [Source]) async throws -> [UUID:String] {
+        var matches = [UUID:String]()
+        guard !query.isEmpty else { return matches }
+        for source in sources {
+            try Task.checkCancellation()
+            if source.title.localizedCaseInsensitiveContains(query) || source.kind.localizedCaseInsensitiveContains(query) { continue }
+            for page in source.pages {
+                try Task.checkCancellation()
+                if let hit = page.text.range(of:query,options:.caseInsensitive,locale:.current) {
+                    let start = page.text.index(hit.lowerBound,offsetBy:-14,limitedBy:page.text.startIndex) ?? page.text.startIndex
+                    matches[source.id] = String(page.text[start...].prefix(90)).replacingOccurrences(of:"\n",with:" ")
+                    break
+                }
+            }
+        }
+        return matches
+    }
+}

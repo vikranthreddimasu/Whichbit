@@ -173,8 +173,9 @@ struct SettingsPage: View {
     @ViewBuilder var privacy: some View {
         OptionGroup {
             SettingRow(title:"Notebook storage",detail:"Whichbit saves unencrypted files on this Mac. Each notebook includes source snapshots, chats, notes, and cited passages.") {
-                Action("Show in Finder","folder") { NSWorkspace.shared.open(Library.shared.folder) }
+                Action("Show in Finder","folder") { NSWorkspace.shared.open(desk.store.library.folder) }
             }
+            Text("Drafts and interrupted answers are saved locally in an unencrypted recovery file. Notes enter backups when saved. Discard unfinished work to remove it from recovery.").muted().fixedSize(horizontal:false,vertical:true)
             SettingRow(title:"Back up this notebook",detail:desk.book.title) {
                 Action("Export","square.and.arrow.up") { desk.backup() }
             }

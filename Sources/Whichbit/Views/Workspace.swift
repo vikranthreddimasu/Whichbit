@@ -65,6 +65,7 @@ struct Root: View {
                 .accessibilityHidden(desk.fly != nil)
                 .onChange(of:desk.fly) { _, fly in if fly != nil { NSApp.keyWindow?.makeFirstResponder(nil) } }
         }
+        .safeAreaInset(edge:.bottom,spacing:0) { ActivityStrip(desk:desk).disabled(desk.fly != nil).accessibilityHidden(desk.fly != nil) }
         .foregroundStyle(Color.ink).font(.ui)
         .frame(minWidth:965,minHeight:620)
         .background(TitlebarLayout(desk:desk))
@@ -107,15 +108,15 @@ struct Root: View {
         .overlay { if dropping { dropTarget } }
         .ignoresSafeArea(.container,edges:desk.isFullScreen ? [] : .top)
         .dropDestination(for:URL.self) { urls,_ in
-            guard !desk.settingUp,!desk.busy,desk.page == .notebook else { return false }
+            guard !desk.settingUp,!desk.importing,desk.page == .notebook else { return false }
             let files = urls.filter(\.isFileURL)
             if files.count == 1 && files[0].pathExtension == "folio" { desk.message("Use File → Restore Notebook"); return true }
             if let web = urls.first, !web.isFileURL { desk.address = web.absoluteString; desk.showLinkEntry(); return true }
             desk.files(files); return !files.isEmpty
-        } isTargeted: { dropping = $0 && !desk.settingUp && !desk.busy && desk.page == .notebook }
+        } isTargeted: { dropping = $0 && !desk.settingUp && !desk.importing && desk.page == .notebook }
     }
 
-    var hasError: Bool { desk.error != nil || desk.savingError != nil }
+    var hasError: Bool { desk.error != nil || desk.savingError != nil || desk.journal.issue != nil }
     var inlineError: Bool { hasError && desk.page == .notebook && !(desk.panel != nil && desk.large) }
 
     var workspace: some View {
@@ -135,7 +136,7 @@ struct Root: View {
                         VStack(spacing:0) {
                             header(inset:!sidebar,canToggle:layout.fitsSidebar)
                             if inlineError { feedback.padding(.horizontal,16).padding(.vertical,8) }
-                            Conversation(desk:desk,windowHeight:proxy.size.height).id(desk.book.chatID)
+                            Conversation(desk:desk,windowHeight:proxy.size.height).id(desk.currentRow).clipped()
                         }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color.paper)
                     }
                     if detail || desk.drawer != nil {
@@ -165,6 +166,7 @@ struct Root: View {
             Button { desk.openFly(.books) } label: {
                 HStack(spacing:6) {
                     Text(desk.book.title).lineLimit(1).truncationMode(.middle).font(.heading)
+                    if desk.book.example { Text("Example").font(.captionUI).foregroundStyle(Color.muted) }
                     Image(systemName:"chevron.down").font(.system(size:10,weight:.medium)).foregroundStyle(Color.muted)
                 }.padding(.horizontal,7).frame(height:30)
             }.buttonStyle(HoverStyle()).trigger(.books).disabled(desk.navigationBlocked).help("Switch notebooks")
@@ -194,18 +196,18 @@ struct Root: View {
         }
     }
     @ViewBuilder var feedback: some View {
-        if let error = desk.savingError ?? desk.error {
+        if let error = desk.savingError ?? desk.journal.issue ?? desk.error {
             HStack(alignment:.top,spacing:12) {
                 Image(systemName:"exclamationmark.circle").foregroundStyle(Color.danger).padding(.top,2)
                 VStack(alignment:.leading,spacing:6) {
-                    Text(desk.savingError != nil ? "Changes aren’t saved":"Couldn’t finish").font(.heading)
+                    Text(desk.savingError != nil || desk.journal.issue != nil ? "Changes aren’t saved":"Couldn’t finish").font(.heading)
                     ScrollView { Text(error).muted().lineSpacing(3).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading) }
                         .frame(maxHeight:88).fixedSize(horizontal:false,vertical:true)
-                    if desk.savingError != nil {
+                    if desk.savingError != nil || desk.journal.issue != nil {
                         HStack { Action("Retry") { desk.flush() }; Action("Export a copy") { desk.backup(failed:true) } }
                     } else if let retry = desk.retry { Action("Try again") { desk.error = nil; retry() } }
                 }
-                if desk.savingError == nil { IconButton("xmark","Dismiss") { desk.error = nil; desk.retry = nil } }
+                if desk.savingError == nil && desk.journal.issue == nil { IconButton("xmark","Dismiss") { desk.error = nil; desk.retry = nil } }
             }.padding(15).frame(maxWidth:470).box(.soft,radius:13)
         } else if let notice = desk.notice {
             HStack(spacing:7) { Image(systemName:"checkmark.circle"); Text(notice).lineLimit(2) }

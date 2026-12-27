@@ -39,9 +39,9 @@ Startup opens the preferred notebook or the newest readable file. Background wor
 
 [ContextPlan](../Sources/Whichbit/Workspace/ContextPlan.swift) reserves space for output, instructions and recent turns. It estimates passage costs, then numbers the final excerpts. The estimate is approximate across models. The workspace records observed prompt counts when supplied and elapsed time to the first visible stream update in memory.
 
-[GenerationRequest](../Sources/Whichbit/Workspace/GenerationRequest.swift) snapshots the model, settings and selected sources. Completion checks the request and original destination before writing. A chat response can land in an archived conversation while another draft stays open. Each submitted composer prompt remains recoverable through the draft field until completion unless the user replaces it. Studio output retains its own cited excerpts.
+[GenerationRequest](../Sources/Whichbit/Workspace/GenerationRequest.swift) snapshots the model, settings and selected sources. Completion checks the request and original destination before writing. A chat response can land in an archived conversation while another draft stays open. A separate [recovery journal](../Sources/Whichbit/Workspace/Recovery.swift) retains the pending prompt and partial chat text independently of the next draft. Its local sidecar is excluded from portable backups. Studio output retains its own cited excerpts.
 
-Imports use at most two file workers, one on Macs with 8 GiB of memory or less. Vision runs one recognition request at a time. Successful files are applied in input order. Web imports enforce a byte limit on the streamed response.
+Imports use at most two file workers, one on Macs with 8 GiB of memory or less. Vision runs one recognition request at a time. The [import session](../Sources/Whichbit/Workspace/Imports.swift) makes complete sources usable as workers finish and inserts them in input order. The session retains the original notebook ID across navigation. Exact PDF and image repeats can reuse an existing source by content digest within the running app. The notebook stays authoritative for normalized duplicate detection. Web imports enforce a byte limit on the streamed response.
 
 ## Local models
 

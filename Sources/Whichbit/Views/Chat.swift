@@ -19,12 +19,14 @@ struct Conversation: View {
     @AppStorage("readingSize") private var readingSize = "Default"
     @AppStorage("showSuggestions") private var showSuggestions = true
     var book: Notebook { desk.book }
-    var empty: Bool { book.turns.isEmpty && desk.visiblePending.isEmpty }
+    @State private var following = true
+    @State private var browsing = false
+    @State private var nearBottom = true
+    var empty: Bool { book.turns.isEmpty && desk.visiblePending.isEmpty && desk.interrupted.isEmpty }
     var body: some View {
         VStack(spacing:0) {
             if empty { welcome }
             else { chatLog }
-            if !empty || (desk.error == nil && desk.savingError == nil) { progress }
             composer.background(Color.clear.trigger(.composerAdd)).chatColumn().padding(.top,12).padding(.bottom,18)
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -59,7 +61,7 @@ struct Conversation: View {
                         Action("Files","paperclip",.quiet) { desk.chooseFiles() }
                         Action("Link","globe",.quiet) { desk.showLinkEntry() }
                         Action("Paste","doc.on.clipboard",.quiet) { desk.show(.paste) }
-                    }.disabled(desk.busy)
+                    }.disabled(desk.importing)
                 } else if book.selected.isEmpty {
                     Action("Select all sources","checkmark.circle") { desk.select(nil) }
                 }
@@ -70,20 +72,11 @@ struct Conversation: View {
 
     private var scopeLabel: String {
         let n = book.selected.count
+        if desk.importing && desk.imports?.notebook == book.id { return "Using \(n) ready" }
         if n != book.sources.count { return "\(n) of \(book.sources.count) sources" }
         return n == 1 ? "1 source" : "\(n) sources"
     }
 
-    @ViewBuilder var progress: some View {
-        if desk.busy && !(desk.activeFormat != nil && desk.panel?.id == desk.activeFormat?.rawValue) {
-            HStack {
-                ProgressView().controlSize(.small).tint(Color.muted)
-                Text(desk.showingJob ? desk.activity : "Working in another chat…").lineLimit(1).foregroundStyle(Color.muted)
-                Spacer()
-                Text("⌘. to stop").muted().fixedSize()
-            }.padding(.horizontal,ChatLayout.textInset).chatColumn().padding(.vertical,10)
-        }
-    }
     var chatLog: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -92,20 +85,45 @@ struct Conversation: View {
                         bubble(turn.question).id(turn.id)
                         Answer(desk:desk,turn:turn)
                     }
+                    ForEach(desk.interrupted) { item in InterruptedAnswer(desk:desk,item:item) }
                     if !desk.visiblePending.isEmpty {
                         bubble(desk.visiblePending)
-                        if !desk.visibleStreaming.isEmpty { Text(desk.visibleStreaming).font(.reading(readingSize)).lineSpacing(5).textSelection(.enabled) }
+                        if !desk.visibleStreaming.isEmpty {
+                            StreamingAnswer(text:desk.visibleStreaming,size:readingSize)
+                        }
                     }
                     Color.clear.frame(height:1).id("end")
                 }.padding(.top,22).padding(.horizontal,ChatLayout.textInset).chatColumn().frame(maxWidth:.infinity)
             }
-            .onChange(of:desk.jump,initial:true) { _,id in
-                if let id { proxy.scrollTo(id,anchor:.top) }
-                else if desk.jump == nil && !book.turns.isEmpty && desk.visiblePending.isEmpty { proxy.scrollTo("end",anchor:.bottom) }
+            .clipped()
+            .simultaneousGesture(DragGesture(minimumDistance:4).onChanged { _ in
+                if !desk.visibleStreaming.isEmpty { following = false }
+            })
+            .onScrollPhaseChange { _,phase in
+                if phase == .idle && browsing { following = nearBottom }
+                browsing = phase == .interacting || phase == .tracking || phase == .decelerating
             }
-            .onChange(of:desk.visibleStreaming) { _,_ in proxy.scrollTo("end",anchor:.bottom) }
-            .onChange(of:book.turns.last?.id) { _,_ in proxy.scrollTo("end",anchor:.bottom) }
-            .onChange(of:desk.visiblePending) { _,_ in proxy.scrollTo("end",anchor:.bottom) }
+            .onScrollGeometryChange(for:Bool.self) { geometry in
+                geometry.contentSize.height - geometry.visibleRect.maxY < 32
+            } action: { _,nearEnd in
+                nearBottom = nearEnd
+                if browsing { following = nearEnd }
+            }
+            .overlay(alignment:.bottom) {
+                if !following {
+                    Action("Jump to latest","arrow.down") {
+                        following = true
+                        proxy.scrollTo("end",anchor:.bottom)
+                    }.background(Color.paper,in:Capsule()).padding(.bottom,8)
+                }
+            }
+            .onChange(of:desk.jump,initial:true) { _,id in
+                if let id { following = false; proxy.scrollTo(id,anchor:.top) }
+                else if following && !empty { proxy.scrollTo("end",anchor:.bottom) }
+            }
+            .onChange(of:desk.visibleStreaming) { _,_ in if following && !browsing { proxy.scrollTo("end",anchor:.bottom) } }
+            .onChange(of:book.turns.last?.id) { _,_ in if following && !browsing { proxy.scrollTo("end",anchor:.bottom) } }
+            .onChange(of:desk.visiblePending) { _,_ in if following && !browsing { proxy.scrollTo("end",anchor:.bottom) } }
         }
     }
     func bubble(_ text: String) -> some View {
@@ -117,7 +135,7 @@ struct Conversation: View {
     }
     var composer: some View {
         VStack(spacing:20 + min(9,max(0,(windowHeight - 700) / 22))) {
-            TextField("Ask about your sources",text:$desk.question,prompt:Text(""),axis:.vertical)
+            TextField("Ask about your sources",text:$desk.composerText,prompt:Text(""),axis:.vertical)
                 .accessibilityLabel("Ask about your sources").font(.workspace(15.5)).lineLimit(1...6).textFieldStyle(.plain).focused($focused)
                 .overlay(alignment:.topLeading) {
                     if desk.question.isEmpty {
@@ -129,7 +147,7 @@ struct Conversation: View {
                 .onSubmit { send() }
                 .onKeyPress(.upArrow) {
                     guard desk.question.isEmpty,let last = book.turns.last else { return .ignored }
-                    desk.question = last.question; return .handled
+                    desk.composerText = last.question; return .handled
                 }
                 .onKeyPress(.return,phases:.down) { press in
                     if press.modifiers.contains(.shift) { return .ignored }
@@ -138,7 +156,7 @@ struct Conversation: View {
             HStack(spacing:6) {
                 Button { desk.openFly(.composerAdd) } label: {
                     Image(systemName:"plus").font(.system(size:16)).frame(width:30,height:30)
-                }.buttonStyle(HoverStyle(corner:15)).disabled(desk.busy)
+                }.buttonStyle(HoverStyle(corner:15)).disabled(desk.importing)
                     .help("Add sources  ⌘I").accessibilityLabel("Add sources")
                 if !book.sources.isEmpty {
                     Button { desk.toggleDrawer(.sources) } label: {
@@ -164,12 +182,17 @@ struct Conversation: View {
                 } else {
                     Button(desk.engine.checking ? "Connecting…" : desk.engine.transfer != nil ? "View progress" : "Set up model") { desk.settings(.models) }.buttonStyle(HoverStyle()).foregroundStyle(Color.muted).disabled(desk.engine.checking)
                 }
-                Button { if desk.busy { desk.job?.cancel() } else { send() } } label: {
-                    Image(systemName:desk.busy ? "stop.fill":"arrow.up").font(.system(size:desk.busy ? 11:16,weight:.semibold))
+                let stopID = desk.canStopAnswer ? desk.requestID : nil
+                Button {
+                    if let stopID {
+                        if desk.requestID == stopID && desk.canStopAnswer { desk.job?.cancel() }
+                    } else { send() }
+                } label: {
+                    Image(systemName:desk.canStopAnswer ? "stop.fill":"arrow.up").font(.system(size:desk.canStopAnswer ? 11:16,weight:.semibold))
                         .foregroundStyle(Color.paper).frame(width:31,height:31)
-                        .background(canSend || desk.busy ? Color.ink:Color.idleSend,in:Circle())
-                }.buttonStyle(SendStyle()).disabled((!desk.busy && !canSend) || desk.fly != nil)
-                    .accessibilityLabel(desk.busy ? "Stop":"Send question").padding(.leading,5)
+                        .background((canSend && !desk.busy) || desk.canStopAnswer ? Color.ink:Color.idleSend,in:Circle())
+                }.buttonStyle(SendStyle()).disabled((!desk.canStopAnswer && (desk.busy || !canSend)) || desk.fly != nil)
+                    .accessibilityLabel(desk.canStopAnswer ? "Stop answer":"Send question").padding(.leading,5)
             }.font(.workspace(14.5)).tracking(0.15)
         }.padding(10).background {
             RoundedRectangle(cornerRadius:23).fill(Color.composer)
@@ -222,7 +245,7 @@ extension References {
     static func format(_ body: String,count: Int,selected: Int? = nil) -> AttributedString {
         let text = body.replacing(/\[(\d+)\]/) { match in
             guard let n = Int(match.1), n > 0, n <= count else { return String(match.0) }
-            return "[\u{2009}\(n)\u{2009}](folio://ref/\(n))"
+            return "[\u{202F}\(n)\u{202F}](folio://ref/\(n))"
         }
         var result = (try? AttributedString(markdown:text,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace))) ?? AttributedString(body)
         for run in result.runs where run.link?.scheme == "folio" {
@@ -232,6 +255,33 @@ extension References {
             result[run.range].backgroundColor = active ? Color.ink : Color.track
         }
         return result
+    }
+}
+
+/// Keep the unfinished Markdown tail literal. Completed paragraphs never
+/// change their identity as more tokens arrive. Links stay inert until commit.
+private struct StreamingAnswer: View {
+    let text: String
+    let size: String
+    var body: some View {
+        let blocks = text.components(separatedBy:"\n\n")
+        VStack(alignment:.leading,spacing:16) {
+            ForEach(blocks.indices,id:\.self) { i in
+                if i == blocks.count-1 { Text(verbatim:blocks[i]) }
+                else {
+                    SettledParagraph(content:blocks[i]).equatable()
+                }
+            }
+        }.font(.reading(size)).lineSpacing(5).textSelection(.enabled)
+            .onAppear { Performance.event("Stream visible") }
+    }
+}
+
+private struct SettledParagraph: View, Equatable {
+    let content: String
+    var body: some View {
+        Text(References.format(content,count:0))
+            .environment(\.openURL,OpenURLAction { _ in .discarded })
     }
 }
 
@@ -257,8 +307,8 @@ struct Answer: View {
                 }
                 Spacer()
                 Button { desk.show(.note(turn)) } label: {
-                    Label("Save to notes",systemImage:"bookmark").padding(.horizontal,6).frame(height:28)
-                }.buttonStyle(HoverStyle()).font(.small).help("Save to notes")
+                    Label("Create note…",systemImage:"bookmark").padding(.horizontal,6).frame(height:28)
+                }.buttonStyle(HoverStyle()).font(.small).help("Create note…")
                 CopyButton(desk:desk,title:"Copy with sources") { References.markdown(turn.answer,turn.evidence) }
                 IconButton("arrow.clockwise","Ask again") { desk.generate(focus:turn.question) }.disabled(desk.busy)
             }.foregroundStyle(Color.muted)
