@@ -15,7 +15,26 @@ struct InterruptedRequest: Codable, Identifiable {
     var reason = "Interrupted"
 }
 
+struct StudyProgress: Codable, Equatable {
+    var index = 0
+    var answers = [Int:String]()
+    var flipped = false
+    var speech = 0
+    var rate = 0.47
+
+    func restored(for output: Output) -> Self {
+        var value = self
+        if !output.items.indices.contains(index) { value.index = 0; value.flipped = false }
+        value.answers = answers.filter { output.items.indices.contains($0.key) }
+        if !(0..<output.items.count * 2).contains(speech) { value.speech = 0 }
+        value.rate = min(0.58,max(0.36,rate))
+        return value
+    }
+}
+
 struct RecoveryState: Codable {
+    var study: [UUID:[UUID:StudyProgress]]? = [:]
+    var unfinished: [UUID:[URL]]? = [:]
     var requests = [InterruptedRequest]()
     var composers = [ChatRowID:String]()
     var editors = [String:String]()
@@ -50,7 +69,7 @@ struct RecoveryState: Codable {
             do { state = try JSONDecoder().decode(RecoveryState.self,from:Data(contentsOf:file)) }
             catch {
                 unreadable = true
-                issue = "Local drafts couldn’t be read. The recovery file was left in place."
+                issue = "Local drafts couldn’t be read. Retry will preserve a copy and save current drafts."
             }
         }
     }
@@ -60,6 +79,17 @@ struct RecoveryState: Codable {
             try JSONEncoder().encode(value).write(to:file,options:.atomic)
             return nil
         } catch { return "Local drafts couldn’t be saved. " + error.localizedDescription }
+    }
+
+    func repair() {
+        guard unreadable else { flush(); return }
+        do {
+            let backup = file.deletingLastPathComponent().appending(path:".recovery-damaged-" + UUID().uuidString)
+            try FileManager.default.copyItem(at:file,to:backup)
+            unreadable = false
+            dirty = true
+            flush()
+        } catch { issue = "Couldn’t back up unreadable drafts. " + error.localizedDescription }
     }
 
     func checkpoint() {
@@ -93,6 +123,8 @@ struct RecoveryState: Codable {
         state.composers = state.composers.filter { $0.key.notebook != id }
         state.requests.removeAll { $0.row.notebook == id }
         state.pastes[id] = nil
+        state.study?[id] = nil
+        state.unfinished?[id] = nil
         state.editors = state.editors.filter { !$0.key.hasPrefix(id.uuidString) }
         state.titles = state.titles.filter { !$0.key.hasPrefix(id.uuidString) }
         checkpoint()
@@ -101,7 +133,10 @@ struct RecoveryState: Codable {
 
 extension Desk {
     var interrupted: [InterruptedRequest] {
-        journal.state.requests.filter { $0.row == currentRow && $0.id != requestID }
+        journal.state.requests.filter { item in
+            item.row == currentRow && item.id != requestID &&
+                !book.turns.contains { $0.id == item.id } && !book.outputs.contains { $0.id == item.id }
+        }
     }
 
     func discard(_ item: InterruptedRequest) {

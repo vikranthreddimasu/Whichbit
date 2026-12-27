@@ -179,7 +179,7 @@ struct Ollama: Sendable {
                     reply += "\n\n[Response reached the token limit. Ask for a shorter answer.]"
                 }
             }
-            if Date().timeIntervalSince(last) > 0.08 { await update(reply); last = Date() }
+            if !reply.isEmpty && (packet.done == true || Date().timeIntervalSince(last) > 0.08) { await update(reply); last = Date() }
         }
         guard finished, !reply.trimmed.isEmpty, !reply.contains("</think>") else { throw Problem("Ollama stopped before finishing. Retry with a smaller model or a shorter request.") }
         return reply.trimmed

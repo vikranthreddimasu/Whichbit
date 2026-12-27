@@ -80,7 +80,13 @@ import Observation
     var completedTask: (row:ChatRowID, output:UUID?, title:String)?
     var taskTitle = ""
     var startedAt = Date()
+    @ObservationIgnored var lastProgress = Date()
+    @ObservationIgnored var chatOffsets = [ChatRowID:CGFloat]()
+    @ObservationIgnored var readerOffsets = [UUID:(query:String,y:CGFloat)]()
+    @ObservationIgnored var filters = [UUID:(String,String,Bool)]()
+    var setupReturn: (row:ChatRowID,format:Format?,source:UUID?,selection:Set<UUID>?)?
     var lastPartialSave = Date.distantPast
+    var creationLimits = [String:Int]()
     var studioSelection: Set<UUID>?
     var studioSources: Set<UUID> {
         Set(book.sources.filter { studioSelection?.contains($0.id) ?? $0.selected }.map(\.id))
@@ -180,12 +186,15 @@ import Observation
     var expandedLists = Set<UUID>()
     var showSidebar = true
     var drawer: Drawer?
+    var sourceAnchors = [UUID:UUID]()
     var sourceFilter = ""
     var savedFilter = ""
     var includedOnly = false
     var studioNotes = false
     var retry: (() -> Void)?
     private var noticeTask: Task<Void,Never>?
+    let exports = DispatchQueue(label:"Whichbit.exports",qos:.userInitiated)
+    var restoring: Task<Void,Never>?
     let store: NotebookStore
     var savingError: String?
 
@@ -247,7 +256,7 @@ import Observation
     var promptTokens: Int?
     var firstTokenMilliseconds: Int?
     var requestID: UUID?
-    var visiblePending: String { showingJob ? pending : "" }
+    var visiblePending: String { showingJob && (requestID == nil || book.turns.last?.id != requestID) ? pending : "" }
     var visibleStreaming: String { showingJob ? streaming : "" }
     func queue(_ value: Notebook, debounce: Bool = false) {
         store.enqueue(value,debounce:debounce) { [weak self] in
@@ -325,12 +334,14 @@ import Observation
         page = .notebook
         error = nil
         guard next.id != book.id else { return }
+        setupReturn = nil
         panel = nil
         readingHistory = ReadingHistory()
         readerQuery = ""
         large = false
         drawer = nil
-        sourceFilter = ""; savedFilter = ""; includedOnly = false
+        filters[book.id] = (sourceFilter,savedFilter,includedOnly)
+        (sourceFilter,savedFilter,includedOnly) = filters[next.id] ?? ("","",false)
         jump = nil
         if book.chatDraft != persistedDraft { save() }
         importDrafts[book.id] = NotebookDraft(text:importText,title:importTitle,address:address,question:question)

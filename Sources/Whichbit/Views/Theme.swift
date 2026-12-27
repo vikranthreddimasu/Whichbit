@@ -54,7 +54,7 @@ extension Font {
 extension View {
     func box(_ color: Color = .paper, radius: CGFloat = 10, focused: Bool = false) -> some View {
         background(color,in:.rect(cornerRadius:radius))
-            .overlay(RoundedRectangle(cornerRadius:radius).strokeBorder(focused ? Color.muted.opacity(0.8) : Color.edge).allowsHitTesting(false))
+            .overlay(RoundedRectangle(cornerRadius:radius).strokeBorder(focused ? Color.accentColor : Color.edge,lineWidth:focused ? 2 : 1).allowsHitTesting(false))
     }
     func elevated(radius: CGFloat = 15) -> some View {
         background {
@@ -100,6 +100,8 @@ struct HoverStyle: ButtonStyle {
         let corner: CGFloat
         @Environment(\.isEnabled) var enabled
         @Environment(\.accessibilityReduceMotion) var reduced
+        @Environment(\.colorSchemeContrast) var contrast
+        @Environment(\.isFocused) var focused
         @State var over = false
         var body: some View {
             label.contentShape(Rectangle())
@@ -108,7 +110,13 @@ struct HoverStyle: ButtonStyle {
                         .fill(tint.opacity(!enabled ? 0 : pressed ? 0.115 : over ? 0.055 : 0))
                         .allowsHitTesting(false)
                 }
-                .opacity(enabled ? 1 : 0.42)
+                .overlay {
+                    if focused {
+                        RoundedRectangle(cornerRadius:corner).strokeBorder(Color.accentColor,lineWidth:2)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .opacity(enabled ? 1 : contrast == .increased ? 0.68 : 0.48)
                 .animation(reduced ? nil:.easeOut(duration:0.10),value:over)
                 .onHover { over = $0 }
         }

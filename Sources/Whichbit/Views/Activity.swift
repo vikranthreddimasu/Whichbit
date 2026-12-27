@@ -4,15 +4,38 @@ struct ActivityStrip: View {
     let desk: Desk
     @State private var details = false
     var body: some View {
-        if desk.busy || desk.imports != nil || desk.completedTask != nil {
+        let unfinished = desk.journal.state.unfinished?[desk.book.id] ?? []
+        if (desk.setupReturn != nil && desk.engine.ready) || !unfinished.isEmpty || desk.busy || desk.imports != nil || desk.completedTask != nil {
             VStack(spacing:0) {
                 Rule()
+                if let intent = desk.setupReturn, desk.engine.ready {
+                    HStack {
+                        Text("Model ready").font(.heading)
+                        Spacer()
+                        Action("Return to " + (intent.format?.rawValue ?? (intent.source == nil ? "chat":"source"))) {
+                            desk.returnFromSetup()
+                        }.disabled(intent.row.notebook != desk.book.id)
+                        IconButton("xmark","Dismiss model reminder") { desk.setupReturn = nil }
+                    }.padding(.horizontal,16).frame(height:42)
+                }
+                if !unfinished.isEmpty && !desk.importing {
+                    HStack {
+                        Text("Interrupted import · \(unfinished.count) files").help(unfinished.map(\.lastPathComponent).joined(separator:"\n"))
+                        Spacer()
+                        Action("Retry import") { desk.files(unfinished) }
+                        Action("Discard") { desk.journal.state.unfinished?[desk.book.id] = nil }
+                    }.padding(.horizontal,16).frame(height:42)
+                }
                 if let row = desk.destination, let id = desk.requestID {
                     HStack(spacing:10) {
                         ProgressView().controlSize(.small)
                         Text(desk.activeFormat?.rawValue ?? "Answer").font(.heading)
                         Text(desk.taskTitle).lineLimit(1).truncationMode(.middle)
-                        Text(desk.activity).muted().lineLimit(1).layoutPriority(1)
+                        TimelineView(.periodic(from:.now,by:1)) { tick in
+                            let idle = Int(tick.date.timeIntervalSince(desk.lastProgress))
+                            Text(idle >= 12 ? "No update for \(idle)s · " + desk.activity : desk.activity)
+                                .muted().lineLimit(1).help(desk.activity)
+                        }.layoutPriority(1)
                         Spacer()
                         Text(desk.startedAt,style:.timer).monospacedDigit().muted().frame(width:64)
                         if !desk.showingJob || desk.page != .notebook || desk.large || desk.activeFormat != nil && desk.panel?.id != desk.activeFormat?.rawValue {
@@ -31,7 +54,7 @@ struct ActivityStrip: View {
                         if let row = session.rows.first(where:{ $0.pending }) {
                             Text(row.stage + " · " + row.title).lineLimit(1).truncationMode(.middle)
                         } else {
-                            Text("\(session.rows.count-session.added) skipped or unsuccessful").muted()
+                            Text(session.rows.contains { !$0.warnings.isEmpty } ? "Check page coverage" : "\(session.rows.count-session.added) skipped or unsuccessful").muted()
                         }
                         Spacer()
                         Button("Details") { details.toggle() }
@@ -80,11 +103,24 @@ private struct ImportDetails: View {
                                 }
                             }
                         }
+                        if row.pending, let page = row.preview {
+                            VStack(alignment:.leading,spacing:6) {
+                                Text("Preview · Page \(page.number) · Available to chat when complete").font(.captionUI)
+                                Text(verbatim:page.excerpt).lineLimit(6).textSelection(.enabled)
+                            }.frame(maxWidth:.infinity,alignment:.leading)
+                        }
+                        if !row.warnings.isEmpty { Text(row.warnings).foregroundStyle(Color.danger).textSelection(.enabled) }
                     }
                 }
-            }.frame(height:min(310,CGFloat(session.rows.count)*64))
+            }.frame(height:session.rows.count == 1 && session.rows.first?.preview == nil ? 110 : 280)
             let failed = session.rows.filter { $0.failure != nil || $0.stopped }
             if !failed.isEmpty && !desk.importing {
+                if desk.book.id == session.notebook {
+                    HStack {
+                        Action("Choose replacement…") { dismiss(); desk.chooseFiles() }
+                        Action("Paste text") { dismiss(); desk.show(.paste) }
+                    }
+                }
                 Action("Retry unfinished files") {
                     dismiss()
                     if let target = desk.catalog.first(where:{ $0.id == session.notebook }) {

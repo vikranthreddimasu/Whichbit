@@ -204,7 +204,7 @@ struct Root: View {
                     ScrollView { Text(error).muted().lineSpacing(3).textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading) }
                         .frame(maxHeight:88).fixedSize(horizontal:false,vertical:true)
                     if desk.savingError != nil || desk.journal.issue != nil {
-                        HStack { Action("Retry") { desk.flush() }; Action("Export a copy") { desk.backup(failed:true) } }
+                        HStack { Action("Retry") { desk.journal.repair(); desk.flush() }; Action("Export a copy") { desk.backup(failed:true) } }
                     } else if let retry = desk.retry { Action("Try again") { desk.error = nil; retry() } }
                 }
                 if desk.savingError == nil && desk.journal.issue == nil { IconButton("xmark","Dismiss") { desk.error = nil; desk.retry = nil } }
@@ -306,11 +306,12 @@ private struct InspectorDivider: View {
     @Binding var preferred: CGFloat?
     @State private var origin: CGFloat?
     @State private var hovered = false
+    @FocusState private var focused: Bool
     var body: some View {
         Rule(vertical:true).overlay {
             Rectangle().fill(.clear).frame(width:9)
                 .contentShape(Rectangle())
-                .overlay { Rectangle().fill(Color.muted.opacity(hovered || origin != nil ? 0.48:0)).frame(width:2) }
+                .overlay { Rectangle().fill(focused ? Color.accentColor : Color.muted.opacity(hovered || origin != nil ? 0.48:0)).frame(width:2) }
                 .onHover { inside in
                     hovered = inside
                     if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
@@ -324,7 +325,11 @@ private struct InspectorDivider: View {
                         preferred = min(range.upperBound,max(range.lowerBound,start-value.translation.width))
                     }
                     .onEnded { _ in origin = nil })
-                .help("Drag to resize. Double-click to reset.")
+                .focusable().focused($focused)
+                .onKeyPress(.leftArrow) { preferred = min(range.upperBound,width+20); return .handled }
+                .onKeyPress(.rightArrow) { preferred = max(range.lowerBound,width-20); return .handled }
+                .onKeyPress(.return) { preferred = nil; return .handled }
+                .help("Drag or use arrow keys to resize. Double-click or press Return to reset.")
                 .accessibilityLabel("Reading panel width").accessibilityValue("\(Int(width)) points")
                 .accessibilityAdjustableAction { direction in
                     preferred = min(range.upperBound,max(range.lowerBound,width+(direction == .increment ? 20:-20)))

@@ -59,9 +59,9 @@ struct DetailPanel: View {
     @ViewBuilder func contents(_ panel: Panel) -> some View {
         switch panel {
         case .source(let id):
-            if let source = desk.book.sources.first(where:{ $0.id == id }) { Reader(desk:desk,source:source) }
+            if let source = desk.book.sources.first(where:{ $0.id == id }) { Reader(desk:desk,source:source).id(source.id) }
         case .output(let id):
-            if let output = desk.book.outputs.first(where:{ $0.id == id }) { Viewer(desk:desk,output:output) }
+            if let output = desk.book.outputs.first(where:{ $0.id == id }) { Viewer(desk:desk,output:output).id(output.id) }
         case .generate(let format): GenerationPanel(desk:desk,format:format)
         case .note(let turn): NotePanel(desk:desk,turn:turn)
         case .passages(let refs,let index,_): PassageView(desk:desk,refs:refs,initial:index)
@@ -189,7 +189,7 @@ struct NotePanel: View {
                 Action("Discard",nil,.quiet) { clear() }
                 Action("Save note",nil,.primary) {
                     let name = title.trimmed.isEmpty ? value.trimmed.limited(60) : title.trimmed
-                    let note = Output(title:name,format:.note,model:turn?.model ?? "",body:value.trimmed,evidence:turn?.evidence ?? [])
+                    let note = Output(title:name,format:.note,model:turn?.model ?? "",body:value.trimmed,evidence:turn?.evidence ?? [],selectedCount:turn?.selectedCount)
                     desk.book.outputs.insert(note,at:0)
                     desk.save()
                     clear()
@@ -205,6 +205,9 @@ struct Reader: View {
     @Bindable var desk: Desk
     let source: Source
     @AppStorage("readingSize") private var size = "Default"
+    @State private var lines = [ReaderLine]()
+    @State private var loadedQuery: String?
+    @State private var position = ScrollPosition()
     @State private var words: Int?
     var body: some View {
         VStack(alignment:.leading,spacing:0) {
@@ -223,28 +226,47 @@ struct Reader: View {
                         Link(destination:url) { Label("Original",systemImage:"arrow.up.right") }.foregroundStyle(Color.muted)
                     }
                 }.muted()
+                if let id = source.derivedFrom {
+                    if let original = desk.book.outputs.first(where:{ $0.id == id }) {
+                        Button("Derived from " + original.title) { desk.show(.output(id)) }.lineLimit(1)
+                    } else { Text("Derived from a Studio item that was removed").muted() }
+                }
                 Entry(prompt:"Find in source",text:$desk.readerQuery,icon:"magnifyingglass")
             }.padding(.horizontal,20).padding(.top,10).padding(.bottom,20)
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:13) {
-                    if !desk.readerQuery.isEmpty && !source.pages.contains(where:{ $0.text.localizedCaseInsensitiveContains(desk.readerQuery) }) {
+                    if loadedQuery != desk.readerQuery {
+                        ProgressView("Preparing text…").controlSize(.small)
+                    } else if lines.isEmpty {
                         EmptyLabel(icon:"magnifyingglass",title:"No matches",detail:"Try another word or clear the search.")
-                    }
-                    ForEach(source.pages.indices,id:\.self) { i in
-                        let page = source.pages[i]
-                        if desk.readerQuery.isEmpty || page.text.localizedCaseInsensitiveContains(desk.readerQuery) {
-                            if source.pages.count > 1 || page.label != source.kind {
-                                Text(page.label).font(.captionUI).foregroundStyle(Color.muted)
-                            }
-                            ForEach(Array(page.text.components(separatedBy:"\n\n").enumerated()),id:\.offset) { _,text in
-                                if desk.readerQuery.isEmpty || text.localizedCaseInsensitiveContains(desk.readerQuery) {
-                                    Text(highlight(text)).font(.reading(size)).lineSpacing(5).fixedSize(horizontal:false,vertical:true)
-                                }
-                            }
+                    } else {
+                        ForEach(lines.indices,id:\.self) { i in
+                            let line = lines[i]
+                            if line.heading { Text(line.text).font(.captionUI).foregroundStyle(Color.muted) }
+                            else { Text(highlight(line.text)).font(.reading(size)).lineSpacing(5).fixedSize(horizontal:false,vertical:true) }
                         }
                     }
                 }.textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,22).padding(.bottom,28)
-            }.id(desk.readerQuery)
+            }
+            .scrollPosition($position)
+            .onScrollGeometryChange(for:CGFloat.self) { $0.visibleRect.minY } action: { _,y in
+                if loadedQuery == desk.readerQuery && position.isPositionedByUser {
+                    desk.readerOffsets[source.revision] = (desk.readerQuery,max(0,y))
+                }
+            }
+            .task(id:desk.readerQuery) {
+                let query = desk.readerQuery
+                do {
+                    if loadedQuery != nil && !query.isEmpty { try await Task.sleep(for:.milliseconds(120)) }
+                    let result = try await ReaderLine.prepare(source,query:query)
+                    try Task.checkCancellation()
+                    lines = result
+                    loadedQuery = query
+                    let saved = desk.readerOffsets[source.revision]
+                    position.scrollTo(y:saved?.query == query ? saved?.y ?? 0 : 0)
+                    Performance.event("Reader prepared")
+                } catch { return }
+            }
             Rule()
             HStack {
                 Button { desk.toggle(source) } label: {

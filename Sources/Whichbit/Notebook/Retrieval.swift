@@ -17,6 +17,8 @@ enum Retrieval {
     }
 
     static func split(_ source: Source) -> [Passage] {
+        let interval = Performance.begin("Split source")
+        defer { Performance.end("Split source",interval) }
         var result = [Passage]()
         for page in source.pages {
             var rest = page.text[...]

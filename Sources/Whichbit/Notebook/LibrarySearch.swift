@@ -94,3 +94,23 @@ enum SourceSearch {
         return matches
     }
 }
+
+struct ReaderLine: Sendable {
+    let text: String
+    let heading: Bool
+
+    @concurrent static func prepare(_ source: Source,query: String) async throws -> [ReaderLine] {
+        var lines = [ReaderLine]()
+        for page in source.pages {
+            try Task.checkCancellation()
+            var header = source.pages.count > 1 || page.label != source.kind
+            for paragraph in page.text.components(separatedBy:"\n\n") {
+                try Task.checkCancellation()
+                guard query.isEmpty || paragraph.range(of:query,options:[.caseInsensitive,.diacriticInsensitive]) != nil else { continue }
+                if header { lines.append(Self(text:page.label,heading:true)); header = false }
+                lines.append(Self(text:paragraph,heading:false))
+            }
+        }
+        return lines
+    }
+}

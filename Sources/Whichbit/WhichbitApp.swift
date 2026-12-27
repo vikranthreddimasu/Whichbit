@@ -94,6 +94,7 @@ struct WhichbitApp: App {
             if alert.runModal() != .alertSecondButtonReturn { return .terminateCancel }
             desk.store.discardPendingOnExit()
         }
+        desk.exports.sync {}
         desk.job?.cancel()
         desk.imports?.cancel()
         return .terminateNow

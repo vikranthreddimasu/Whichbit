@@ -26,8 +26,9 @@ struct Source: Identifiable, Codable {
     // Pages are immutable. A fresh decode or replacement starts a new cache generation.
     let pages: [Page]
     let revision = UUID()
-    enum CodingKeys: String, CodingKey { case id, title, kind, origin, pages, selected }
+    enum CodingKeys: String, CodingKey { case id, title, kind, origin, pages, selected, derivedFrom }
     var selected = true
+    var derivedFrom: UUID?
     var text: String { pages.map(\.text).joined(separator: "\n\n") }
     var words: Int { pages.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count } }
 }
@@ -44,6 +45,12 @@ struct Turn: Identifiable, Codable {
     var answer: String
     var model: String
     var evidence: [Evidence]
+    var selectedCount: Int?
+    var coverage: String? {
+        guard let selectedCount else { return nil }
+        let count = Set(cited.map { evidence[$0-1].source }).count
+        return evidence.coverage(of:selectedCount) + " · \(count) cited"
+    }
     var cited: [Int] { References.numbers(answer, count: evidence.count) }
 }
 
@@ -111,6 +118,7 @@ struct Output: Identifiable, Codable {
     var body = ""
     var items: [Item] = []
     var evidence: [Evidence] = []
+    var selectedCount: Int?
     var content: String {
         if items.isEmpty { return body }
         return items.map { item in
@@ -189,5 +197,12 @@ struct Notebook: Codable, Identifiable {
                   output.items.allSatisfy { $0.citation > 0 && $0.citation <= output.evidence.count }
               }) else { throw Problem("Invalid or incompatible notebook. The original file is unchanged.") }
         return book
+    }
+}
+
+extension Array where Element == Evidence {
+    func coverage(of count: Int) -> String {
+        let distinct = Set(map(\.source)).count
+        return "Passages from \(distinct) of \(count) selected " + (count == 1 ? "source" : "sources")
     }
 }

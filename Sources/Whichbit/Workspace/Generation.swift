@@ -7,7 +7,12 @@ extension Desk {
             if book.sources.isEmpty { fly = .add } else { dismissDrawer(); drawer = .sources }
             return
         }
-        guard engine.ready, !engine.isRemoving else { settings(.models); return }
+        guard engine.ready, !engine.isRemoving else {
+            setupReturn = (currentRow,format,sourceID,selection)
+            settings(.models)
+            return
+        }
+        setupReturn = nil
         let prompt = focus.trimmed
         guard prompt.count <= 1800 else { error = "Shorten the request to 1,800 characters or add longer text as a source."; return }
         fly = nil
@@ -36,6 +41,7 @@ extension Desk {
         guard !busy, request.row == currentRow else { return }
         taskTitle = request.snapshot.title + " · " + (request.format == nil ? request.prompt.limited(60) : request.snapshot.currentChat.title.limited(60))
         startedAt = Date()
+        lastProgress = startedAt
         lastPartialSave = .distantPast
         let interval = Performance.begin("Generation")
         journal.state.requests.append(InterruptedRequest(id:request.id,row:request.row,prompt:request.prompt,
@@ -75,6 +81,7 @@ extension Desk {
                 Performance.event("Context ready")
                 try Task.checkCancellation()
                 let coverage = String(Set(plan.evidence.map(\.source)).count) + " of " + String(request.snapshot.selected.count) + " sources"
+                lastProgress = Date()
                 activity = "Waiting for model · " + coverage
                 let result: String
                 if let response { result = try await response(plan) }
@@ -84,6 +91,7 @@ extension Desk {
                     }) { [weak self] text in
                         await MainActor.run {
                             guard let self, self.requestID == request.id, !text.isEmpty else { return }
+                            self.lastProgress = Date()
                             if self.firstTokenMilliseconds == nil {
                                 Performance.event("First content")
                                 self.activity = request.format == nil ? "Writing answer · " + coverage : "Creating " + (request.format?.rawValue ?? "") + " · " + coverage
@@ -101,6 +109,7 @@ extension Desk {
                 }
                 try Task.checkCancellation()
                 guard requestID == request.id else { return }
+                Performance.event("Last packet")
                 activity = request.format == nil ? "Finishing answer…" : "Checking result…"
                 let id = request.row.notebook
                 while id != book.id {
@@ -119,20 +128,20 @@ extension Desk {
                     others[i] = NotebookSummary(target)
                     importDrafts[id]?.question = target.chatDraft ?? ""
                     queue(target)
-                    finishRequest(request)
-                    completedTask = (request.row,request.format == nil ? nil : target.outputs.first?.id,"Saved in " + target.title)
+                    completedTask = (request.row,request.format == nil ? nil : target.outputs.first?.id,"Result in " + target.title)
+                    await finishRequest(request)
                     return
                 }
                 if id == book.id {
                     let output = try request.apply(result,evidence:plan.evidence,to:&book,recovery:recoveryPrompt)
                     recoveryPrompt = nil
                     save()
-                    finishRequest(request)
                     if let output, showingJob {
                         if page == .notebook && drawer == .studio && panel?.id == output.format.rawValue && fly == nil { savedFilter = ""; show(.output(output.id)) }
                         else { completedTask = (request.row,output.id,"Saved to Studio · " + coverage) }
                     } else if !showingJob || page != .notebook || large { completedTask = (request.row,output?.id,"Saved in " + book.title) }
                     else if request.overview { message("Used " + coverage) }
+                    await finishRequest(request)
                 }
             } catch {
                 recordPartial(request.id,reason:Task.isCancelled ? "Stopped" : "Couldn’t finish")
@@ -166,9 +175,31 @@ extension Desk {
         journal.checkpoint()
     }
 
-    private func finishRequest(_ request: GenerationRequest) {
+    private func finishRequest(_ request: GenerationRequest) async {
+        Performance.event("Result published")
+        let saved = await store.drain(request.row.notebook)
+        savingError = store.failures.values.first
+        guard saved else { recordPartial(request.id,reason:"Save interrupted"); return }
         journal.state.requests.removeAll { $0.id == request.id }
         journal.checkpoint()
-        Performance.event("Result published")
+    }
+}
+
+extension Desk {
+    func returnFromSetup() {
+        guard let intent = setupReturn, intent.row.notebook == book.id else { return }
+        setupReturn = nil
+        guard book.chatID == intent.row.chat || book.history?.contains(where:{ $0.id == intent.row.chat }) == true else {
+            error = "The original chat was removed."
+            return
+        }
+        reveal(intent.row)
+        if let format = intent.format {
+            show(.generate(format))
+            studioSelection = intent.selection
+        } else if let id = intent.source {
+            guard book.sources.contains(where:{ $0.id == id }) else { error = "The source was removed."; return }
+            show(.source(id))
+        } else { focusRequest += 1 }
     }
 }

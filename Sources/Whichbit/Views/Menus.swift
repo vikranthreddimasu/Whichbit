@@ -128,8 +128,12 @@ struct MenuLine: View {
             }.font(.ui).padding(.horizontal,9).frame(height:33)
         }.buttonStyle(HoverStyle()).accessibilityAddTraits(checked ? .isSelected:[])
             .selectedRow(highlight == key).id(key)
-            .focusable().focusEffectDisabled(highlight == key).focused($keyboardFocus)
-            .onChange(of:highlight,initial:true) { _,id in if id == key { keyboardFocus = true } }
+            .focusable(!danger || highlight == key).focusEffectDisabled(highlight == key).focused($keyboardFocus)
+            .task(id:highlight) {
+                guard highlight == key else { return }
+                await Task.yield()
+                if !Task.isCancelled { keyboardFocus = true }
+            }
             .onHover { if $0 && highlight != nil { selection.wrappedValue = nil } }
             .preference(key:MenuOptionsKey.self,value:enabled ? [MenuOption(id:key,checked:checked,action:action)] : [])
     }
@@ -160,14 +164,16 @@ struct FlyContent: View {
                 case .studioScope: ScopeMenu(desk:desk).modifier(MenuKeys())
                 default:
                     VStack(spacing:1) { lines }.padding(6).frame(width:width)
-                        .modifier(MenuKeys(focusFirst:isChatMenu))
+                        .modifier(MenuKeys(focusFirst:focusFirstAction))
                 }
             }
         }.font(.ui).onExitCommand { desk.back() }
     }
-    var isChatMenu: Bool {
-        if case .chat = fly { return true }
-        return false
+    var focusFirstAction: Bool {
+        switch fly {
+        case .chat, .output, .source, .row, .actions: true
+        default: false
+        }
     }
     var width: CGFloat {
         switch fly {
@@ -206,7 +212,7 @@ struct FlyContent: View {
             }
             MenuLine(icon:"pencil",name:"Rename") { desk.fly = .rename }
             MenuLine(icon:"square.and.arrow.up",name:"Export notebook",detail:"⇧⌘E") { desk.fly = nil; desk.backup() }
-            MenuLine(icon:"doc.text",name:"Export Markdown") { desk.fly = nil; desk.export(desk.book.title,ext:"md") { Data(desk.book.markdown.utf8) } }
+            MenuLine(icon:"doc.text",name:"Export Markdown") { desk.fly = nil; desk.export(desk.book.title,ext:"md") { [book = desk.book] in Data(book.markdown.utf8) } }
             rule
             MenuLine(icon:"trash",name:"Move to Trash",danger:true) { removing = .book }.disabled(desk.busy || (desk.importing && desk.imports?.notebook == desk.book.id))
         case .books:
@@ -248,7 +254,9 @@ struct FlyContent: View {
                     desk.fly = nil
                     do {
                         let label = output.format.rawValue + " · " + (output.model.isEmpty ? "Note" : output.model)
-                        try desk.add(Importer.make(output.title,"Studio",[Page(label:label,text:output.content)]))
+                        var source = try Importer.make(output.title,"Studio",[Page(label:label,text:output.content)])
+                        source.derivedFrom = output.id
+                        try desk.add(source)
                         desk.message("Added to sources")
                     }
                     catch { desk.error = error.localizedDescription }
@@ -281,6 +289,7 @@ struct FlyContent: View {
 struct RemovalView: View {
     let desk: Desk
     let item: Removal
+    @FocusState private var cancelFocused: Bool
     var info: (String,String,String) {
         switch item {
         case .chat(_,let title): ("Delete chat?", "“" + title.limited(60) + "” will be deleted. Sources and saved work will stay in this notebook.","Delete")
@@ -296,6 +305,7 @@ struct RemovalView: View {
             HStack {
                 Spacer()
                 Action("Cancel",nil,.quiet) { desk.fly = nil }
+                    .focused($cancelFocused).task { await Task.yield(); cancelFocused = true }
                 Action(info.2,nil,.destructive) {
                     desk.fly = nil
                     switch item {
@@ -306,6 +316,7 @@ struct RemovalView: View {
                         if desk.panel?.id == source.id.uuidString { desk.closePanel() }
                     case .output(let output):
                         desk.drafts[desk.book.id.uuidString + output.id.uuidString] = nil
+                        desk.journal.state.study?[desk.book.id]?[output.id] = nil
                         desk.book.outputs.removeAll { $0.id == output.id }
                         if desk.completedTask?.output == output.id { desk.completedTask = nil }
                         desk.save()

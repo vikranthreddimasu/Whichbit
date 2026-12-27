@@ -31,7 +31,7 @@ struct SourcesPanel: View {
                 Action("Add sources","plus",.primary) { desk.fly = .add }.disabled(desk.importing)
                 Spacer()
             } else {
-                Entry(prompt:"Find in sources",text:$desk.sourceFilter,icon:"magnifyingglass").padding(.horizontal,14).padding(.bottom,8)
+                Entry(prompt:"Find in sources",text:$desk.sourceFilter,icon:"magnifyingglass",autofocus:!query.isEmpty).padding(.horizontal,14).padding(.bottom,8)
                 HStack(spacing:4) {
                     Button { desk.includedOnly.toggle() } label: {
                         HStack(spacing:5) {
@@ -62,8 +62,11 @@ struct SourcesPanel: View {
                             Text("No matching sources").muted().padding(.top,24)
                             Action("Clear filters",nil,.quiet) { desk.sourceFilter = ""; desk.includedOnly = false }
                         }
-                    }.padding(9)
+                    }.scrollTargetLayout().padding(9)
                 }.id(query)
+                .scrollPosition(id:Binding(get:{ desk.sourceAnchors[desk.book.id] },
+                                           set:{ if let id = $0 { desk.sourceAnchors[desk.book.id] = id } }),anchor:.top)
+                .onChange(of:query) { desk.sourceAnchors[desk.book.id] = nil }
             }
         }
         .task(id:Search(query:query,revisions:sources.map(\.revision))) {

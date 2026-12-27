@@ -172,6 +172,16 @@ final class NotebookStore: Sendable {
         }
     }
 
+    /// Drain one notebook after a burst without blocking the UI or other callers.
+    func drain(_ id: UUID) async -> Bool {
+        await withCheckedContinuation { continuation in
+            writer.async { [self] in
+                write(id)
+                continuation.resume(returning:failures[id] == nil)
+            }
+        }
+    }
+
     func flush() {
         writer.sync {
             for id in state.withLock({ Array($0.pending.keys) }) { write(id) }
@@ -191,7 +201,13 @@ final class NotebookStore: Sendable {
     }
 
     func backup(_ book: Notebook) throws -> Data {
-        try JSONEncoder().encode(book)
+        var copy = book
+        copy.chatDraft = nil
+        if var history = copy.history {
+            for index in history.indices { history[index].draft = nil }
+            copy.history = history
+        }
+        return try JSONEncoder().encode(copy)
     }
 
     func trash(_ id: UUID) throws {

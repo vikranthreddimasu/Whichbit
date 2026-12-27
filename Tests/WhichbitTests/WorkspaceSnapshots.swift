@@ -280,3 +280,54 @@ import Testing
         desk.error = nil
     }
 }
+
+/// Time the full offscreen layout and bitmap pass, independently of model latency.
+/// This does not measure the window server or physical display presentation.
+@Test(.enabled(if:ProcessInfo.processInfo.environment["WHICHBIT_REPLAY"] == "1"))
+@MainActor func replayConversation() async throws {
+    let workspace = TestWorkspace()
+    defer { workspace.close() }
+    let desk = workspace.desk
+    let id = UUID()
+    desk.book.turns = (0..<500).map { Turn(question:"Query \($0)",answer:"A finding [1].",model:"fixture",evidence:[]) }
+    desk.pending = "Explain the findings."
+    desk.destination = desk.currentRow
+    desk.requestID = id
+    desk.startedAt = Date()
+    desk.job = Task {}
+    desk.activity = "Writing answer"
+    let bounds = NSRect(x:0,y:0,width:965,height:620)
+    _ = NSApplication.shared
+    let window = NSWindow(contentRect:bounds,styleMask:[.borderless],backing:.buffered,defer:false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let host = NSHostingView(rootView:Root(desk:desk).frame(width:965,height:620))
+    window.contentView = host
+    host.frame = bounds
+    host.layoutSubtreeIfNeeded()
+    let image = try #require(host.bitmapImageRepForCachingDisplay(in:bounds))
+    let packets = ["**Field", " observations** 🌲\n\n", "Measurements were recorded [1]. ", "A [partial", " link](https://example.com).\n\n", "`sample` · 現地調査\n\n"]
+    let start = ContinuousClock.now
+    var times = [Duration]()
+    for i in 0..<180 {
+        try await Task.sleep(until:start.advanced(by:.milliseconds(167*i)),clock:.continuous)
+        let tick = ContinuousClock.now
+        desk.streaming += packets[i % packets.count]
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
+        host.cacheDisplay(in:bounds,to:image)
+        times.append(tick.duration(to:.now))
+    }
+    let final = desk.streaming + "Last sentence."
+    desk.book.turns.append(Turn(id:id,question:desk.pending,answer:final,model:"fixture",evidence:[]))
+    desk.streaming = ""
+    desk.pending = ""
+    desk.requestID = nil
+    desk.destination = nil
+    desk.job = nil
+    await Task.yield()
+    host.layoutSubtreeIfNeeded()
+    host.cacheDisplay(in:bounds,to:image)
+    #expect(desk.book.turns.last?.answer == final)
+    print("REPLAY offscreen p95",times.sorted()[170],"maximum",times.max()!,"over 100ms",times.filter { $0 > .milliseconds(100) }.count)
+}

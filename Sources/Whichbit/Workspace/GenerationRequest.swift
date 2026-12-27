@@ -40,11 +40,11 @@ struct GenerationRequest: Sendable {
         }
         if let format {
             let draft = try Ollama.Draft.parse(result,format:format,count:evidence.count,limit:limit,evidence:evidence)
-            let output = Output(title:draft.title,format:format,prompt:prompt,model:model,items:draft.items,evidence:evidence)
+            let output = Output(id:id,title:draft.title,format:format,prompt:prompt,model:model,items:draft.items,evidence:evidence,selectedCount:snapshot.selected.count)
             book.outputs.insert(output,at:0)
             return output
         }
-        let turn = Turn(question:prompt,answer:result,model:model,evidence:evidence)
+        let turn = Turn(id:id,question:prompt,answer:result,model:model,evidence:evidence,selectedCount:snapshot.selected.count)
         if book.chatID == row.chat {
             book.chatDate = Date()
             book.turns.append(turn)

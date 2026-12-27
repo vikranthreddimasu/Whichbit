@@ -163,6 +163,13 @@ import Testing
 
 @Test(.enabled(if:ProcessInfo.processInfo.environment["WHICHBIT_SCAN_FIXTURE"] != nil))
 @MainActor func measureTimeToFirstSource() async throws {
+    let repetitions = Int(ProcessInfo.processInfo.environment["WHICHBIT_SCAN_RUNS"] ?? "") ?? 1
+    for _ in 0..<max(1,repetitions) {
+        for reversed in [false,true] { try await measureImport(reversed:reversed) }
+    }
+}
+
+@MainActor private func measureImport(reversed: Bool) async throws {
     let (desk,root) = try fixture()
     defer { try? FileManager.default.removeItem(at:root) }
     let dir = URL(fileURLWithPath:try #require(ProcessInfo.processInfo.environment["WHICHBIT_SCAN_FIXTURE"]))
@@ -170,17 +177,17 @@ import Testing
     let tiny = dir.appending(path:"Orchid.txt")
     desk.book.sources = []
     let start = ContinuousClock.now
-    desk.files([scan,tiny],width:2)
+    desk.files(reversed ? [tiny,scan] : [scan,tiny],width:2)
     let session = try #require(desk.imports)
     while desk.importing && desk.book.sources.isEmpty { try await Task.sleep(for:.milliseconds(1)) }
-    print("FIRST READY",start.duration(to:.now),desk.book.sources.first?.title ?? "-",desk.importing)
+    print("FIRST READY",reversed,start.duration(to:.now),desk.book.sources.first?.title ?? "-",desk.importing)
     #expect(desk.book.sources.first?.title == "Orchid" && !desk.busy && desk.importing)
     let request = ask(desk)
     desk.start(request,clearComposer:true) { _ in "Observed [1]" }
     await session.task?.value
     await desk.job?.value
     print("MIXED FINISHED",start.duration(to:.now))
-    #expect(desk.book.sources.map(\.title) == ["Scan","Orchid"])
+    #expect(desk.book.sources.map(\.title) == (reversed ? ["Orchid","Scan"] : ["Scan","Orchid"]))
     #expect(desk.book.turns.last?.evidence.map(\.title) == ["Orchid"])
     let retry = ContinuousClock.now
     desk.files([scan])
@@ -216,4 +223,136 @@ import Testing
     #expect(isOverview("What are the main points?"))
     #expect(!isOverview("What did the gauges measure?",format:.brief))
     #expect(!isOverview("What was summarily dismissed?"))
+}
+
+@Test @MainActor func studyStateIsLocalAndClamped() throws {
+    let (desk,root) = try fixture()
+    defer { try? FileManager.default.removeItem(at:root) }
+    let output = desk.book.outputs[0]
+    let progress = StudyProgress(index:1,answers:[0:"local answer",100:"stale"],flipped:true,speech:2,rate:0.55)
+    desk.journal.state.study = [desk.book.id:[output.id:progress]]
+    desk.flush()
+    let journal = RecoveryJournal(folder:root)
+    let value = try #require(journal.state.study?[desk.book.id]?[output.id]?.restored(for:output))
+    #expect(value.speech == 2 && value.index == 1 && value.answers == [0:"local answer"])
+    #expect(value.rate == 0.55 && value.flipped)
+    #expect(!String(decoding:try desk.store.backup(desk.book),as:UTF8.self).contains("local answer"))
+    journal.forgetNotebook(desk.book.id)
+    #expect(journal.state.study?[desk.book.id] == nil)
+    journal.flush()
+}
+
+@Test @MainActor func damagedJournalIsPreservedOnRepair() throws {
+    let (desk,root) = try fixture()
+    defer { try? FileManager.default.removeItem(at:root) }
+    let original = Data("damaged".utf8)
+    try original.write(to:root.appending(path:".recovery-v1.json"))
+    let journal = RecoveryJournal(folder:root)
+    #expect(journal.issue != nil)
+    journal.state.composers[desk.currentRow] = "New words"
+    journal.repair()
+    let files = try FileManager.default.contentsOfDirectory(at:root,includingPropertiesForKeys:nil)
+    let copy = try #require(files.first { $0.lastPathComponent.hasPrefix(".recovery-damaged-") })
+    #expect(try Data(contentsOf:copy) == original)
+    #expect(RecoveryJournal(folder:root).state.composers[desk.currentRow] == "New words")
+}
+
+@Test @MainActor func returnToSetupKeepsScopeWithoutSubmitting() throws {
+    let (desk,root) = try fixture()
+    defer { try? FileManager.default.removeItem(at:root) }
+    let selection = Set([desk.book.sources[0].id])
+    desk.show(.generate(.quiz))
+    desk.generate(.quiz,focus:"Topic",selection:selection)
+    #expect(desk.page == .settings)
+    desk.returnFromSetup()
+    #expect(desk.page == .notebook && desk.panel?.id == Format.quiz.rawValue)
+    #expect(desk.studioSources == selection && desk.book.selected.count > 1)
+    #expect(!desk.busy && desk.setupReturn == nil)
+}
+
+@Test @MainActor func serialDuplicatesAndInterruptedBatch() async throws {
+    let (desk,root) = try fixture()
+    defer { try? FileManager.default.removeItem(at:root) }
+    let file = root.appending(path:"notes.pdf")
+    try PrintExport.render(desk.book.outputs[0]).write(to:file)
+    desk.files([file,file,file],width:1)
+    let session = try #require(desk.imports)
+    desk.journal.flush()
+    #expect(RecoveryJournal(folder:root).state.unfinished?[desk.book.id]?.count == 3)
+    await session.task?.value
+    #expect(session.added == 1 && session.rows.compactMap(\.duplicate).count == 2)
+    #expect(await desk.pool.extractionCount == 1)
+    desk.flush()
+    #expect(RecoveryJournal(folder:root).state.unfinished?[desk.book.id] == nil)
+}
+
+@Test func readerSearchAndPageCoverage() async throws {
+    let source = Source(title:"Field",pages:[Page(label:"1",text:"Other"),Page(label:"2",text:"Café\n\nElsewhere")])
+    let rows = try await ReaderLine.prepare(source,query:"cafe")
+    #expect(rows.map(\.text) == ["2","Café"])
+    var row = ImportRow(url:URL(fileURLWithPath:"/sample.pdf"))
+    row.receive(PageUpdate(number:1,excerpt:"",limited:true))
+    row.receive(PageUpdate(number:2,excerpt:"First",limited:true))
+    row.receive(PageUpdate(number:3,excerpt:"Other content here",limited:false))
+    #expect(row.preview?.number == 2 && row.warnings.contains("1") && row.warnings.contains("2"))
+}
+
+@Test @MainActor func twentyFileBurstIsDurable() async throws {
+    let (desk,root) = try fixture()
+    defer { try? FileManager.default.removeItem(at:root) }
+    let urls = try (0..<20).map { i in
+        let file = root.appending(path:"sample-\(i).txt")
+        try "Survey \(i)".write(to:file,atomically:true,encoding:.utf8)
+        return file
+    }
+    let before = desk.store.writes
+    desk.files(urls)
+    await desk.imports?.task?.value
+    let saved = try Library(folder:root).load(desk.book.id)
+    #expect(saved.sources.suffix(20).map(\.title) == urls.map { $0.deletingPathExtension().lastPathComponent })
+    print("BURST WRITES",desk.store.writes-before)
+    #expect(desk.store.writes-before < 20)
+}
+
+@Test(.enabled(if:ProcessInfo.processInfo.environment["WHICHBIT_BENCHMARK"] == "1"))
+func largeNotebookWorkflows() async throws {
+    let root = URL.temporaryDirectory.appending(path:UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at:root) }
+    let library = Library(folder:root)
+    _ = try library.open()
+    var book = Notebook.sample
+    let evidence = book.outputs[0].evidence
+    book.sources += (1...1000).map { Source(title:"Document \($0)",pages:[Page(label:"Text",text:"tag-\($0)-end")]) }
+    let start = ContinuousClock.now
+    let hits = try await SourceSearch.find("tag-999-end",in:book.sources)
+    #expect(hits.count == 1)
+    print("BENCH source search",book.sources.count,start.duration(to:.now))
+    for count in [50,200,500] {
+        book.turns = (0..<count).map { Turn(question:"Prompt \($0)",answer:String(repeating:"Fact [1]. ",count:150),model:"fixture",evidence:evidence) }
+        let write = ContinuousClock.now
+        try library.save(book)
+        print("BENCH save",count,write.duration(to:.now),try Data(contentsOf:library.url(book.id)).count)
+        #expect(try library.load(book.id).turns.count == count)
+    }
+}
+
+@Test @MainActor func exportAndRestorePreserveCompletedWorkOnly() async throws {
+    let (desk,root) = try fixture()
+    defer { try? FileManager.default.removeItem(at:root) }
+    let request = ask(desk)
+    desk.start(request,clearComposer:true) { _ in "Fog drip [1]" }
+    await desk.job?.value
+    let persisted = try Library(folder:root).load(desk.book.id)
+    let answer = try #require(persisted.turns.last)
+    #expect(answer.id == request.id && answer.coverage?.contains("1 cited") == true)
+    desk.book.chatDraft = "Unsubmitted"
+    desk.book.history = [ConversationLog(turns:[],draft:"Private history draft")]
+    let url = root.appending(path:"backup.folio")
+    try desk.store.backup(desk.book).write(to:url)
+    let original = desk.book.id
+    desk.restoreCopy(url)
+    await desk.restoring?.value
+    #expect(desk.book.id != original && desk.book.turns.last?.id == answer.id)
+    #expect(desk.book.chatDraft == nil && desk.book.history?.first?.draft == nil)
+    desk.flush()
 }

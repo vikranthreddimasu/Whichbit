@@ -77,7 +77,10 @@ struct Studio: View {
 struct GenerationPanel: View {
     let desk: Desk
     let format: Format
-    @State private var limit = 6
+    private var limit: Int {
+        get { desk.creationLimits[key] ?? 6 }
+        nonmutating set { desk.creationLimits[key] = newValue }
+    }
     var key: String { desk.book.id.uuidString + format.rawValue }
     var prompt: String { desk.drafts[key] ?? "" }
     var body: some View {
@@ -130,6 +133,8 @@ struct GenerationPanel: View {
     var playing = false
     var paused = false
     var rate = 0.47
+    var cursor = 0
+    private var positions = [ObjectIdentifier:Int]()
     override init() { super.init(); synth.delegate = self }
     func start(_ output: Output) {
         if playing {
@@ -138,9 +143,12 @@ struct GenerationPanel: View {
             return
         }
         let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "en-US" && $0.voiceTraits.isEmpty }
-        for item in output.items {
+        for (offset,item) in output.items.enumerated() {
             for (i,s) in [item.heading,item.detail].enumerated() {
+                let position = offset * 2 + i
+                guard position >= cursor else { continue }
                 let speech = AVSpeechUtterance(string:s)
+                positions[ObjectIdentifier(speech)] = position
                 speech.rate = Float(rate)
                 speech.postUtteranceDelay = 0.3
                 if !voices.isEmpty { speech.voice = voices[i % voices.count] }
@@ -149,11 +157,18 @@ struct GenerationPanel: View {
         }
         playing = true
     }
-    func stop() { synth.stopSpeaking(at:.immediate); paused = false; playing = false }
-    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+    func stop() { positions.removeAll(); synth.stopSpeaking(at:.immediate); paused = false; playing = false }
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
+        let id = ObjectIdentifier(utterance)
         Task { @MainActor in
-            try? await Task.sleep(for:.milliseconds(150))
-            if !synth.isSpeaking { playing = false; paused = false }
+            if let position = positions[id] { cursor = position }
+        }
+    }
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        let id = ObjectIdentifier(utterance)
+        Task { @MainActor in
+            guard positions.removeValue(forKey:id) != nil else { return }
+            if positions.isEmpty { playing = false; paused = false; cursor = 0 }
         }
     }
 }
@@ -172,6 +187,9 @@ struct Viewer: View {
         nonmutating set { desk.outputPassage = newValue }
     }
     @State private var editing = false
+    private var progress: StudyProgress {
+        StudyProgress(index:index,answers:answers,flipped:flipped,speech:narrator.cursor,rate:narrator.rate)
+    }
     var item: Item { output.items[index] }
     var isNote: Bool { output.format == .note }
     var score: Int { answers.filter { output.items[$0.key].detail == $0.value }.count }
@@ -197,6 +215,11 @@ struct Viewer: View {
                         Text(output.date.formatted(date:.abbreviated,time:.omitted)).fixedSize()
                         if !output.prompt.isEmpty { Text("·"); Text(output.prompt).lineLimit(1).help(output.prompt) }
                     }.muted().lineLimit(1)
+                    if let count = output.selectedCount {
+                        let refs = isNote ? References.numbers(output.body,count:output.evidence.count) : output.items.map(\.citation)
+                        let cited = Set(refs.filter { $0 > 0 && $0 <= output.evidence.count }.map { output.evidence[$0-1].source })
+                        Text(output.evidence.coverage(of:count) + " · \(cited.count) cited").muted()
+                    }
                 }.padding(.horizontal,20).padding(.top,10).padding(.bottom,18)
                 if output.format == .audio { player.padding(.horizontal,20).padding(.bottom,15) }
                 if isNote && editing {
@@ -206,7 +229,21 @@ struct Viewer: View {
                 footer
             }
         }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-            .onAppear { editing = isNote && desk.drafts[desk.book.id.uuidString + output.id.uuidString] != nil }
+            .onAppear {
+                editing = isNote && desk.drafts[desk.book.id.uuidString + output.id.uuidString] != nil
+                if let saved = desk.journal.state.study?[desk.book.id]?[output.id]?.restored(for:output) {
+                    index = saved.index
+                    answers = saved.answers
+                    flipped = saved.flipped
+                    narrator.cursor = saved.speech
+                    narrator.rate = saved.rate
+                }
+            }
+            .onChange(of:progress) { _,value in
+                guard desk.book.outputs.contains(where:{ $0.id == output.id }) else { return }
+                if desk.journal.state.study == nil { desk.journal.state.study = [:] }
+                desk.journal.state.study?[desk.book.id,default:[:]][output.id] = value
+            }
             .onDisappear { narrator.stop() }
     }
     var footer: some View {
@@ -234,8 +271,8 @@ struct Viewer: View {
     }
     var player: some View {
         HStack(spacing:10) {
-            Action(narrator.paused ? "Resume" : narrator.playing ? "Pause":"Play",narrator.playing && !narrator.paused ? "pause.fill":"play.fill",.primary) { narrator.start(output) }.help("Playback stops when you leave this overview.")
-            IconButton("stop.fill","Stop playback") { narrator.stop() }.disabled(!narrator.playing)
+            Action(narrator.paused || (!narrator.playing && narrator.cursor > 0) ? "Resume" : narrator.playing ? "Pause":"Play",narrator.playing && !narrator.paused ? "pause.fill":"play.fill",.primary) { narrator.start(output) }.help("Resume from the last spoken line after leaving this overview.")
+            IconButton("stop.fill","Stop and rewind") { narrator.stop(); narrator.cursor = 0 }.disabled(!narrator.playing && narrator.cursor == 0)
             Spacer()
             Text("Speed").muted()
             Slider(value:$narrator.rate,in:0.36...0.58).frame(width:104).disabled(narrator.playing).tint(.ink).accessibilityLabel("Playback speed")

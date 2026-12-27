@@ -77,25 +77,39 @@ struct Conversation: View {
         return n == 1 ? "1 source" : "\(n) sources"
     }
 
+    @State private var position = ScrollPosition()
+    @State private var lastY: CGFloat = 0
+    private var transcript: [Turn] {
+        guard let id = desk.requestID, !desk.visiblePending.isEmpty,
+              book.turns.last?.id != id else { return book.turns }
+        return book.turns + [Turn(id:id,question:desk.visiblePending,answer:desk.visibleStreaming,
+                                  model:desk.engine.model,evidence:[])]
+    }
     var chatLog: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:23) {
-                    ForEach(book.turns) { turn in
-                        bubble(turn.question).id(turn.id)
-                        Answer(desk:desk,turn:turn)
+                    ForEach(transcript) { turn in
+                        VStack(alignment:.leading,spacing:23) {
+                            bubble(turn.question)
+                            Answer(desk:desk,turn:turn,streaming:desk.requestID == turn.id && book.turns.last?.id != turn.id)
+                        }.id(turn.id)
                     }
                     ForEach(desk.interrupted) { item in InterruptedAnswer(desk:desk,item:item) }
-                    if !desk.visiblePending.isEmpty {
-                        bubble(desk.visiblePending)
-                        if !desk.visibleStreaming.isEmpty {
-                            StreamingAnswer(text:desk.visibleStreaming,size:readingSize)
-                        }
-                    }
                     Color.clear.frame(height:1).id("end")
                 }.padding(.top,22).padding(.horizontal,ChatLayout.textInset).chatColumn().frame(maxWidth:.infinity)
             }
             .clipped()
+            .scrollPosition($position)
+            .onScrollGeometryChange(for:CGFloat.self) { $0.visibleRect.minY } action: { _,y in
+                lastY = max(0,y)
+                if !following && browsing { desk.chatOffsets[desk.currentRow] = lastY }
+            }
+            .onChange(of:following) { _,value in
+                if value { desk.chatOffsets[desk.currentRow] = nil }
+                else if desk.chatOffsets[desk.currentRow] == nil { desk.chatOffsets[desk.currentRow] = lastY }
+            }
+            .onKeyPress(keys:[.pageUp,.home,.upArrow]) { _ in following = false; return .ignored }
             .simultaneousGesture(DragGesture(minimumDistance:4).onChanged { _ in
                 if !desk.visibleStreaming.isEmpty { following = false }
             })
@@ -119,6 +133,7 @@ struct Conversation: View {
             }
             .onChange(of:desk.jump,initial:true) { _,id in
                 if let id { following = false; proxy.scrollTo(id,anchor:.top) }
+                else if let y = desk.chatOffsets[desk.currentRow] { following = false; position.scrollTo(y:y) }
                 else if following && !empty { proxy.scrollTo("end",anchor:.bottom) }
             }
             .onChange(of:desk.visibleStreaming) { _,_ in if following && !browsing { proxy.scrollTo("end",anchor:.bottom) } }
@@ -260,58 +275,59 @@ extension References {
 
 /// Keep the unfinished Markdown tail literal. Completed paragraphs never
 /// change their identity as more tokens arrive. Links stay inert until commit.
-private struct StreamingAnswer: View {
-    let text: String
-    let size: String
-    var body: some View {
-        let blocks = text.components(separatedBy:"\n\n")
-        VStack(alignment:.leading,spacing:16) {
-            ForEach(blocks.indices,id:\.self) { i in
-                if i == blocks.count-1 { Text(verbatim:blocks[i]) }
-                else {
-                    SettledParagraph(content:blocks[i]).equatable()
-                }
-            }
-        }.font(.reading(size)).lineSpacing(5).textSelection(.enabled)
-            .onAppear { Performance.event("Stream visible") }
-    }
-}
-
-private struct SettledParagraph: View, Equatable {
+private struct AnswerParagraph: View, Equatable {
     let content: String
+    let literal: Bool
+    let count: Int
+    let selected: Int?
     var body: some View {
-        Text(References.format(content,count:0))
-            .environment(\.openURL,OpenURLAction { _ in .discarded })
+        Text(literal ? AttributedString(content) : References.format(content,count:count,selected:selected))
     }
 }
 
 struct Answer: View {
     let desk: Desk
     let turn: Turn
+    var streaming = false
     @AppStorage("readingSize") private var readingSize = "Default"
     var body: some View {
         VStack(alignment:.leading,spacing:11) {
             HStack(spacing:6) { Image(systemName:"cpu"); Text(ModelChoice.title(for:turn.model)) }.font(.captionUI).foregroundStyle(Color.muted)
-            Text(References.format(turn.answer,count:turn.evidence.count,selected:desk.activeCitation(for:turn.id))).tint(Color.emphasis).font(.reading(readingSize)).lineSpacing(5).textSelection(.enabled)
+            let blocks = turn.answer.components(separatedBy:"\n\n")
+            let selected = desk.activeCitation(for:turn.id)
+            VStack(alignment:.leading,spacing:16) {
+                ForEach(blocks.indices,id:\.self) { i in
+                    let referenced = blocks[i].contains("[")
+                    AnswerParagraph(content:blocks[i],literal:streaming && i == blocks.count-1,
+                                    count:referenced ? turn.evidence.count : 0,
+                                    selected:referenced ? selected : nil).equatable()
+                }
+            }.tint(Color.emphasis).font(.reading(readingSize)).lineSpacing(5).textSelection(.enabled)
+                .onChange(of:turn.answer.isEmpty,initial:true) { _,empty in
+                    if streaming && !empty { Performance.event("Stream visible") }
+                }
                 .environment(\.openURL,OpenURLAction { url in
-                    guard url.scheme == "folio", let n = Int(url.lastPathComponent), n > 0, n <= turn.evidence.count else { return .discarded }
+                    guard !streaming, url.scheme == "folio", let n = Int(url.lastPathComponent), n > 0, n <= turn.evidence.count else { return .discarded }
                     desk.show(.passages(turn.evidence,n,turn.id)); return .handled
                 })
-            if turn.cited.isEmpty { Text("No valid citations. Verify this answer against the retrieved passages.").font(.caption).foregroundStyle(.orange) }
-            HStack {
-                if !turn.evidence.isEmpty {
-                Button { desk.show(.passages(turn.evidence,turn.cited.first ?? 1,turn.id)) } label: {
-                    Label("Passages (\(turn.evidence.count))",systemImage:"text.quote")
-                        .padding(.horizontal,6).frame(height:28)
-                }.buttonStyle(HoverStyle()).font(.small)
-                }
-                Spacer()
-                Button { desk.show(.note(turn)) } label: {
-                    Label("Create note…",systemImage:"bookmark").padding(.horizontal,6).frame(height:28)
-                }.buttonStyle(HoverStyle()).font(.small).help("Create note…")
-                CopyButton(desk:desk,title:"Copy with sources") { References.markdown(turn.answer,turn.evidence) }
-                IconButton("arrow.clockwise","Ask again") { desk.generate(focus:turn.question) }.disabled(desk.busy)
-            }.foregroundStyle(Color.muted)
+            if !streaming {
+                if let coverage = turn.coverage { Text(coverage).muted() }
+                if turn.cited.isEmpty { Text("No valid citations. Verify this answer against the retrieved passages.").font(.caption).foregroundStyle(.orange) }
+                HStack {
+                    if !turn.evidence.isEmpty {
+                    Button { desk.show(.passages(turn.evidence,turn.cited.first ?? 1,turn.id)) } label: {
+                        Label("Passages (\(turn.evidence.count))",systemImage:"text.quote")
+                            .padding(.horizontal,6).frame(height:28)
+                    }.buttonStyle(HoverStyle()).font(.small)
+                    }
+                    Spacer()
+                    Button { desk.show(.note(turn)) } label: {
+                        Label("Create note…",systemImage:"bookmark").padding(.horizontal,6).frame(height:28)
+                    }.buttonStyle(HoverStyle()).font(.small).help("Create note…")
+                    CopyButton(desk:desk,title:"Copy with sources") { References.markdown(turn.answer,turn.evidence) }
+                    IconButton("arrow.clockwise","Ask again") { desk.generate(focus:turn.question) }.disabled(desk.busy)
+                }.foregroundStyle(Color.muted)
+            }
         }
     }
 }

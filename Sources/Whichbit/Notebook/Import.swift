@@ -3,6 +3,12 @@ import PDFKit
 import Vision
 import Synchronization
 
+struct PageUpdate: Sendable {
+    let number: Int
+    let excerpt: String
+    let limited: Bool
+}
+
 enum Importer {
     static let extensions = ["txt","md","markdown","csv","tsv","json","rtf","docx","pdf","html","htm","jpg","jpeg","png","heic","tiff","vtt","srt"]
     static let byteLimit = 64 * 1024 * 1024
@@ -32,25 +38,46 @@ enum Importer {
         try VNImageRequestHandler(cgImage: image).perform([request])
         return request.results?.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n") ?? ""
     }
-    static func pdf(_ data: Data, progress: @Sendable (String) -> Void = { _ in }) throws -> [Page] {
+    static func needsScan(_ page: PDFPage, text: String) -> Bool {
+        if text.count < 15 { return true }
+        guard text.count < 240 else { return false }
+        let bounds = page.bounds(for:.cropBox)
+        let body = bounds.insetBy(dx:0,dy:bounds.height * 0.14)
+        return page.selection(for:body)?.string?.trimmed.isEmpty != false
+    }
+
+    static func pdf(_ data: Data, pageUpdate: @Sendable (PageUpdate) -> Void = { _ in }, progress: @Sendable (String) -> Void = { _ in }) throws -> [Page] {
         guard let doc = PDFDocument(data: data), !doc.isLocked else { throw Problem("This PDF is protected or unreadable. Import an unlocked copy.") }
         var pages = [Page]()
         var extracted = 0
         for i in 0..<doc.pageCount {
             try Task.checkCancellation()
             progress("Reading page \(i+1) of \(doc.pageCount)")
-            guard let page = doc.page(at: i) else { continue }
+            guard let page = doc.page(at: i) else {
+                pageUpdate(PageUpdate(number:i+1,excerpt:"",limited:true))
+                continue
+            }
             let text = try autoreleasepool {
                 var text = page.string?.trimmed ?? ""
-                if text.count < 15, let image = page.thumbnail(of: NSSize(width: 1800, height: 2200), for: .cropBox).cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                var limited = false
+                if needsScan(page,text:text), let image = page.thumbnail(of: NSSize(width: 1800, height: 2200), for: .cropBox).cgImage(forProposedRect: nil, context: nil, hints: nil) {
                     progress("Scanning page \(i+1) of \(doc.pageCount)")
                     let interval = Performance.begin("OCR")
                     defer { Performance.end("OCR",interval) }
-                    let result = try ocr(image)
+                    let result: String
+                    do { result = try ocr(image) }
+                    catch is CancellationError { throw CancellationError() }
+                    catch {
+                        limited = true
+                        result = ""
+                    }
                     if result.count > text.count { text = result }
                 }
-                return clean(text)
+                let cleaned = clean(text)
+                pageUpdate(PageUpdate(number:i+1,excerpt:cleaned.limited(450),limited:limited || cleaned.count < 15))
+                return cleaned
             }
+            try Task.checkCancellation()
             extracted += text.utf8.count
             guard extracted <= 4_000_000 else { throw Problem("Over 4 MB of extracted text. Split the document into smaller files.") }
             pages.append(Page(label: "Page \(i+1)", text: text))
@@ -105,6 +132,8 @@ enum Importer {
     }
 
     @concurrent static func bytes(_ url: URL) async throws -> Data {
+        let interval = Performance.begin("Read bytes")
+        defer { Performance.end("Read bytes",interval) }
         let suffix = url.pathExtension.lowercased()
         guard extensions.contains(suffix) else { throw Problem("This file type is unsupported. Export it as PDF or text.") }
         guard (try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0) <= byteLimit else { throw Problem("File exceeds 64 MB.") }
@@ -113,13 +142,13 @@ enum Importer {
         return data
     }
 
-    @concurrent static func extract(_ url: URL,data: Data,progress: @escaping @Sendable (String) -> Void = { _ in }) async throws -> Source {
+    @concurrent static func extract(_ url: URL,data: Data,pageUpdate: @escaping @Sendable (PageUpdate) -> Void = { _ in },progress: @escaping @Sendable (String) -> Void = { _ in }) async throws -> Source {
         try Task.checkCancellation()
         let interval = Performance.begin("Extract")
         defer { Performance.end("Extract",interval) }
         let suffix = url.pathExtension.lowercased()
         let title = url.deletingPathExtension().lastPathComponent
-        if suffix == "pdf" { return try make(title, "PDF", pdf(data,progress:progress)) }
+        if suffix == "pdf" { return try make(title, "PDF", pdf(data,pageUpdate:pageUpdate,progress:progress)) }
         var text: String
         var kind = suffix.uppercased()
         switch suffix {
@@ -139,11 +168,11 @@ enum Importer {
         }
         return try make(title, kind, [Page(label:kind,text:clean(text))])
     }
-    static func web(_ input: String) async throws -> Source {
+    static func web(_ input: String,pageUpdate: @Sendable (PageUpdate) -> Void = { _ in },progress: @Sendable (String) -> Void = { _ in }) async throws -> Source {
         guard let url = URL(string: input.trimmed), url.scheme == "https", url.host != nil, url.user == nil, url.password == nil else { throw Problem("Enter an HTTPS page address.") }
         let (data,response) = try await WebDownload().fetch(url)
         try Task.checkCancellation()
-        if response.mimeType == "application/pdf" { return try make(url.lastPathComponent,"PDF",pdf(data),origin:input) }
+        if response.mimeType == "application/pdf" { return try make(url.lastPathComponent,"PDF",pdf(data,pageUpdate:pageUpdate,progress:progress),origin:input) }
         let fallback = url.host ?? input
         if response.mimeType == "text/plain" { return try make(fallback,"Web",[Page(label:fallback,text:String(decoding:data,as:UTF8.self))],origin:input) }
         guard response.mimeType == "text/html" else { throw Problem("Use a public HTML page, text file or PDF link.") }
