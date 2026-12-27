@@ -93,7 +93,7 @@ struct QuickFind: View {
                     .onSubmit { if matches.indices.contains(index) { open(matches[index]) } }
                     .onKeyPress(.downArrow) { step(1); return .handled }
                     .onKeyPress(.upArrow) { step(-1); return .handled }
-                Button("Esc") { desk.fly = nil }.buttonStyle(HoverStyle(corner:5)).muted().padding(.horizontal,6).padding(.vertical,3).box(.wash,radius:5).accessibilityLabel("Dismiss search")
+                Button("Esc") { desk.back() }.buttonStyle(HoverStyle(corner:5)).muted().padding(.horizontal,6).padding(.vertical,3).box(.wash,radius:5).accessibilityLabel("Dismiss search")
             }.padding(17)
             Rule()
             if searching && matches.isEmpty { ProgressView().controlSize(.small).frame(height:80) } else if matches.isEmpty {

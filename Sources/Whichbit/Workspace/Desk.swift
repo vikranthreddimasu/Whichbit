@@ -127,6 +127,10 @@ import Observation
     }
     func back() {
         if fly == .web, let webAnchor { fly = webAnchor }
+        else if fly == .search {
+            fly = nil
+            if page == .notebook && panel == nil { focusRequest += 1 }
+        }
         else if fly != nil { fly = nil }
         else if error != nil { error = nil; retry = nil }
         else if page == .settings && !settingsSearch.isEmpty { settingsSearch = "" }

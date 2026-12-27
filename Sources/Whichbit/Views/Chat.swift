@@ -12,6 +12,33 @@ private extension View {
     }
 }
 
+/// Selectable Text can consume a drag before a SwiftUI gesture sees it.
+/// Observe intent in this viewport without intercepting the native selection.
+private struct ReadingIntent: NSViewRepresentable {
+    let detach: () -> Void
+
+    final class Viewport: NSView {
+        var detach: (() -> Void)?
+        private var monitor: Any?
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.leftMouseDragged,.scrollWheel]) { [weak self] event in
+                guard let self, let window = self.window, event.window === window,
+                      self.visibleRect.contains(self.convert(event.locationInWindow,from:nil)) else { return event }
+                if event.type == .leftMouseDragged || (event.type == .leftMouseDown && event.clickCount > 1) || (event.type == .scrollWheel && event.scrollingDeltaY > 0) {
+                    self.detach?()
+                }
+                return event
+            }
+        }
+    }
+    func makeNSView(context: Context) -> Viewport { Viewport() }
+    func updateNSView(_ view: Viewport,context: Context) { view.detach = detach }
+}
+
 struct Conversation: View {
     @Bindable var desk: Desk
     let windowHeight: CGFloat
@@ -31,8 +58,10 @@ struct Conversation: View {
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity)
         .onChange(of:desk.fly == nil) { _,closed in if !closed { desk.jump = nil } }
-        .onChange(of:desk.focusRequest,initial:true) { _,request in
-            if request > 0 && desk.fly == nil && desk.panel == nil { focused = true }
+        .task(id:desk.focusRequest) {
+            guard desk.focusRequest > 0 else { return }
+            await Task.yield()
+            if !Task.isCancelled && desk.fly == nil && desk.panel == nil { focused = true }
         }
     }
 
@@ -79,23 +108,44 @@ struct Conversation: View {
 
     @State private var position = ScrollPosition()
     @State private var lastY: CGFloat = 0
-    private var transcript: [Turn] {
-        guard let id = desk.requestID, !desk.visiblePending.isEmpty,
-              book.turns.last?.id != id else { return book.turns }
-        return book.turns + [Turn(id:id,question:desk.visiblePending,answer:desk.visibleStreaming,
-                                  model:desk.engine.model,evidence:[])]
+    // A request moves from pending to completed or interrupted in the same
+    // collection. Sibling lazy lists can reuse a stale row when its ID moves.
+    private enum Row: Identifiable {
+        case answer(Turn,streaming:Bool)
+        case interrupted(InterruptedRequest)
+        var id: UUID {
+            switch self {
+            case .answer(let turn,_): turn.id
+            case .interrupted(let request): request.id
+            }
+        }
+    }
+
+    private var transcript: [Row] {
+        var rows = book.turns.map { Row.answer($0,streaming:false) }
+        if let id = desk.requestID, !desk.visiblePending.isEmpty, book.turns.last?.id != id {
+            let pending = Turn(id:id,question:desk.visiblePending,answer:desk.visibleStreaming,
+                               model:desk.engine.model,evidence:[])
+            rows.append(.answer(pending,streaming:true))
+        }
+        rows.append(contentsOf:desk.interrupted.map(Row.interrupted))
+        return rows
     }
     var chatLog: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:23) {
-                    ForEach(transcript) { turn in
+                    ForEach(transcript) { row in
                         VStack(alignment:.leading,spacing:23) {
-                            bubble(turn.question)
-                            Answer(desk:desk,turn:turn,streaming:desk.requestID == turn.id && book.turns.last?.id != turn.id)
-                        }.id(turn.id)
+                            switch row {
+                            case .answer(let turn,let streaming):
+                                bubble(turn.question)
+                                Answer(desk:desk,turn:turn,streaming:streaming)
+                            case .interrupted(let item):
+                                InterruptedAnswer(desk:desk,item:item)
+                            }
+                        }.id(row.id)
                     }
-                    ForEach(desk.interrupted) { item in InterruptedAnswer(desk:desk,item:item) }
                     Color.clear.frame(height:1).id("end")
                 }.padding(.top,22).padding(.horizontal,ChatLayout.textInset).chatColumn().frame(maxWidth:.infinity)
             }
@@ -110,9 +160,11 @@ struct Conversation: View {
                 else if desk.chatOffsets[desk.currentRow] == nil { desk.chatOffsets[desk.currentRow] = lastY }
             }
             .onKeyPress(keys:[.pageUp,.home,.upArrow]) { _ in following = false; return .ignored }
-            .simultaneousGesture(DragGesture(minimumDistance:4).onChanged { _ in
-                if !desk.visibleStreaming.isEmpty { following = false }
-            })
+            .background {
+                if !desk.visiblePending.isEmpty {
+                    ReadingIntent { if following { following = false } }
+                }
+            }
             .onScrollPhaseChange { _,phase in
                 if phase == .idle && browsing { following = nearBottom }
                 browsing = phase == .interacting || phase == .tracking || phase == .decelerating

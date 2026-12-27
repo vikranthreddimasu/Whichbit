@@ -281,6 +281,16 @@ import Testing
     }
 }
 
+@MainActor private final class DisplaySampler: NSObject {
+    var gaps = [Double]()
+    var previous: CFTimeInterval?
+    @objc func tick(_ link: CADisplayLink) {
+        let now = CACurrentMediaTime()
+        if let previous { gaps.append(1000 * (now - previous)) }
+        previous = now
+    }
+}
+
 /// Time the full offscreen layout and bitmap pass, independently of model latency.
 /// This does not measure the window server or physical display presentation.
 @Test(.enabled(if:ProcessInfo.processInfo.environment["WHICHBIT_REPLAY"] == "1"))
@@ -305,6 +315,17 @@ import Testing
     window.contentView = host
     host.frame = bounds
     host.layoutSubtreeIfNeeded()
+    let visible = ProcessInfo.processInfo.environment["WHICHBIT_DISPLAY"] == "1"
+    let sampler = DisplaySampler()
+    let link = host.displayLink(target:sampler,selector:#selector(DisplaySampler.tick(_:)))
+    defer { link.invalidate() }
+    if visible {
+        window.center()
+        window.orderFrontRegardless()
+        link.add(to:.main,forMode:.common)
+        try await Task.sleep(for:.milliseconds(500))
+        sampler.gaps.removeAll()
+    }
     let image = try #require(host.bitmapImageRepForCachingDisplay(in:bounds))
     let packets = ["**Field", " observations** 🌲\n\n", "Measurements were recorded [1]. ", "A [partial", " link](https://example.com).\n\n", "`sample` · 現地調査\n\n"]
     let start = ContinuousClock.now
@@ -315,7 +336,7 @@ import Testing
         desk.streaming += packets[i % packets.count]
         await Task.yield()
         host.layoutSubtreeIfNeeded()
-        host.cacheDisplay(in:bounds,to:image)
+        if !visible { host.cacheDisplay(in:bounds,to:image) }
         times.append(tick.duration(to:.now))
     }
     let final = desk.streaming + "Last sentence."
@@ -327,7 +348,12 @@ import Testing
     desk.job = nil
     await Task.yield()
     host.layoutSubtreeIfNeeded()
-    host.cacheDisplay(in:bounds,to:image)
+    if visible {
+        try await Task.sleep(for:.milliseconds(250))
+        let gaps = sampler.gaps.sorted()
+        try #require(!gaps.isEmpty)
+        print("DISPLAY callbacks",gaps.count,"p95 ms",gaps[gaps.count*95/100],"max ms",gaps.last!,"over 100ms",gaps.filter { $0 > 100 }.count)
+    } else { host.cacheDisplay(in:bounds,to:image) }
     #expect(desk.book.turns.last?.answer == final)
-    print("REPLAY offscreen p95",times.sorted()[170],"maximum",times.max()!,"over 100ms",times.filter { $0 > .milliseconds(100) }.count)
+    print(visible ? "REPLAY visible layout p95" : "REPLAY offscreen p95",times.sorted()[170],"maximum",times.max()!,"over 100ms",times.filter { $0 > .milliseconds(100) }.count)
 }

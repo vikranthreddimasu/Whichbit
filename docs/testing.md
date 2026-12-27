@@ -84,3 +84,28 @@ Exercise scrolling up, text selection and Jump to latest while a long answer str
 - Run `scripts/swift test --filter headerOverScanAndNativeText` to check a digital heading over a raster body, a native text page and a blank page. The body fact must survive extraction. This exercises Vision on the host.
 - Test an upgraded copy and a fresh notebook. Open a deck, advance, reveal, leave and reopen. Check **Use as source**, follow **Derived from**, then cancel deletion. Check that an explicit reset clears quiz progress. Test playback pause, departure, resume, natural completion and rewind with installed voices.
 - Before public distribution, check VoiceOver announcements, keyboard-only traversal, focus after closing menus, selection through the final packet, real save panels, memory pressure, low disk and signed first launch. Record hardware, system version and appearance. The opt-in tests cannot certify these checks.
+
+### Display, focus and evidence checks
+
+Run `WHICHBIT_REPLAY=1 WHICHBIT_DISPLAY=1 scripts/swift test -c release --filter replayConversation` with an active Mac display. A temporary window shows a synthetic conversation. This mode skips per-update bitmap capture and logs layout times separately from main-run-loop display link intervals. A display callback is an opportunity to draw. It cannot establish the exact instant a token reached the panel. Record the display refresh setting and other active profiling jobs before comparing runs.
+
+Run `WHICHBIT_GROUNDING=1 scripts/swift test -c release --filter groundingValidation` with the local model server on port 11486. Review the printed answers against the fictional logs. North counted 37, fog stopped the survey at 04:10, and there was no September count. South counted 21 and Mira led the team. Neither source reports temperature. Check the citation beside each claim and read the Spanish response. The automated assertions check only a subset of these requirements.
+
+For native regression testing, start with a disposable library and a local model.
+
+1. Focus the composer, open Quick Find with ⌘K and dismiss it with Escape. Type immediately. Repeat with the on-screen dismiss button. An open source reader should keep its place.
+2. Finish one cited turn. Send a longer question, wait for visible prose, then press ⌘. Check that Stopped, Retry, Copy and Discard appear without leaving the chat. The earlier turn should retain its Passages button. Repeat during model preparation and after Retry.
+3. Scroll away during generation, toggle Sources and let the answer finish. Check the same passage stays visible and Jump to latest returns to the bottom. Repeat with a text selection. Inspect VoiceOver separately from the macOS accessibility tree.
+4. Restore a test notebook with ⇧⌘O and export a different copy with ⇧⌘E. Check the new notebook ID and compare saved work. Exercise Cancel in the save panel. From Studio, export PDF, Markdown and CSV, then open or parse the actual files.
+
+### Local validation record for the research workflow changes
+
+On a 24 GB M5 Pro running macOS 27.2.1, the optimized suite executed 63 cases with the benchmark, scan and visible replay flags. Separate runs exercised all seven other cases, including the live directory, temporary model lifecycle, grounded chat, bilingual evidence, all 11 Studio formats, full-screen toolbar and 134 light/dark renders. These runs used fictional notebooks. The live model was Gemma 4 12B. Capture count measures coverage of states, not visual approval of every pixel.
+
+- In the final 30-second visible replay, 3,575 display callbacks had a 13.83 ms p95 gap and a 39.21 ms maximum. The 180 scripted updates had 15.24 ms p95 elapsed time through yield and layout. No callback gap exceeded 100 ms.
+- A separate 55-second Animation Hitches trace of the debug app with live inference and navigation, before the final chat fixes, reported 43 potentially expensive updates and four main-thread intervals over 100 ms (102, 106, 116 and 150 ms). This remains a performance finding. Repeat the same live trace in an isolated optimized build before attributing those delays to a particular view or declaring them fixed.
+- A separate 42-sample process run observed peak CPU of 41% for Whichbit and 61.9% for the local model runner. These are process samples, not whole-system energy measurements. Power Profiler rejected this macOS target.
+- Verified the restored copy had a distinct notebook ID and identical outputs. PDFKit found the last chapter, CSV contained the header and all three entries, and Markdown contained all three chapters. The narrator accepted pause, resume after departure, speed adjustment and rewind, and returned to Play after completion.
+- Reproduced and retested lost focus after Quick Find and a stopped answer whose recovery controls appeared only after navigation. Tested interruption before text, during writing, after Retry and with a prior cited turn. Double-clicking while the answer grew detached the viewport. Paragraph four stayed at the same vertical position through completion, and Jump to latest returned to the bottom.
+
+Open checks include full VoiceOver speech and keyboard traversal, uninterrupted selection across arbitrary Markdown changes and resizing, actual low-memory and low-disk conditions, 8 GB hardware, energy use and Developer ID distribution. A tiny index budget and explicit eviction exercise the fallback path without forcing system-wide memory pressure.
