@@ -96,7 +96,12 @@ struct QuickFind: View {
                 Button("Esc") { desk.back() }.buttonStyle(HoverStyle(corner:5)).muted().padding(.horizontal,6).padding(.vertical,3).box(.wash,radius:5).accessibilityLabel("Dismiss search")
             }.padding(17)
             Rule()
-            if searching && matches.isEmpty { ProgressView().controlSize(.small).frame(height:80) } else if matches.isEmpty {
+            if searching && matches.isEmpty {
+                // The initial title lookup is synchronous. Avoid creating a
+                // native spinner for a single layout before focus settles.
+                if query.trimmed.isEmpty { Color.clear.frame(height:80) }
+                else { ProgressView().controlSize(.small).frame(height:80) }
+            } else if matches.isEmpty {
                 EmptyLabel(icon:"magnifyingglass",title:query.isEmpty ? "Nothing to search yet":"No results",detail:query.isEmpty ? "Add a source or write a note to get started.":"Try another word or phrase.")
             } else {
                 ScrollViewReader { proxy in
@@ -117,6 +122,7 @@ struct QuickFind: View {
                 Spacer()
                 Text("↑ ↓  Navigate     ↵  Open")
             }.muted().padding(.horizontal,16).frame(height:38)
-        }.frame(width:568).task { await Task.yield(); focus = true }.task(id:SearchKey(query:query,count:desk.others.count)) { await update() }
+        }.frame(width:568).task { await Task.yield(); focus = true }
+            .task(id:SearchKey(query:query,count:desk.others.count)) { await update() }
     }
 }

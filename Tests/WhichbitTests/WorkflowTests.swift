@@ -1,4 +1,6 @@
 import Foundation
+import Observation
+import Synchronization
 import Testing
 @testable import Whichbit
 
@@ -344,7 +346,7 @@ func largeNotebookWorkflows() async throws {
     await desk.job?.value
     let persisted = try Library(folder:root).load(desk.book.id)
     let answer = try #require(persisted.turns.last)
-    #expect(answer.id == request.id && answer.coverage?.contains("1 cited") == true)
+    #expect(answer.id == request.id && answer.citationSummary.coverage?.contains("1 cited") == true)
     desk.book.chatDraft = "Unsubmitted"
     desk.book.history = [ConversationLog(turns:[],draft:"Private history draft")]
     let url = root.appending(path:"backup.folio")
@@ -355,4 +357,40 @@ func largeNotebookWorkflows() async throws {
     #expect(desk.book.id != original && desk.book.turns.last?.id == answer.id)
     #expect(desk.book.chatDraft == nil && desk.book.history?.first?.draft == nil)
     desk.flush()
+}
+
+@Test @MainActor func transcriptIgnoresPacketsAndPreservesRequestIdentity() {
+    let workspace = TestWorkspace()
+    defer { workspace.close() }
+    let desk = workspace.desk
+    let previous = Turn(question:"Earlier",answer:"A",model:"fixture",evidence:[])
+    let request = InterruptedRequest(id:UUID(),row:desk.currentRow,prompt:"Question",format:nil,
+                                     sources:[],limit:3,model:"fixture",singleSource:false)
+    desk.book.turns = [previous]
+    desk.journal.state.requests.append(request)
+    desk.pending = request.prompt
+    desk.requestID = request.id
+    let ids = [previous.id,request.id]
+    let invalidated = Mutex(false)
+    let rows = withObservationTracking {
+        ChatTranscript(desk:desk).map(\.id)
+    } onChange: {
+        invalidated.withLock { $0 = true }
+    }
+    #expect(rows == ids)
+    desk.streaming = "First"
+    desk.streaming += " packet"
+    #expect(!invalidated.withLock { $0 })
+
+    desk.requestID = nil
+    let stopped = ChatTranscript(desk:desk)
+    #expect(stopped.map(\.id) == ids)
+    guard case .interrupted = stopped.last else { Issue.record("Missing recovery row"); return }
+
+    desk.requestID = request.id
+    desk.book.turns.append(Turn(id:request.id,question:request.prompt,answer:"Done",model:"fixture",evidence:[]))
+    let completed = ChatTranscript(desk:desk)
+    #expect(completed.map(\.id) == ids)
+    guard case .answer(let turn,false) = completed.last else { Issue.record("Missing final answer"); return }
+    #expect(turn.answer == "Done")
 }

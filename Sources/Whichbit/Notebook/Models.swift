@@ -46,10 +46,11 @@ struct Turn: Identifiable, Codable {
     var model: String
     var evidence: [Evidence]
     var selectedCount: Int?
-    var coverage: String? {
-        guard let selectedCount else { return nil }
-        let count = Set(cited.map { evidence[$0-1].source }).count
-        return evidence.coverage(of:selectedCount) + " · \(count) cited"
+    var citationSummary: (numbers: [Int], coverage: String?) {
+        let numbers = cited
+        guard let selectedCount else { return (numbers,nil) }
+        let count = Set(numbers.map { evidence[$0-1].source }).count
+        return (numbers,evidence.coverage(of:selectedCount) + " · \(count) cited")
     }
     var cited: [Int] { References.numbers(answer, count: evidence.count) }
 }

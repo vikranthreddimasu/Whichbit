@@ -137,6 +137,9 @@ struct Root: View {
                             header(inset:!sidebar,canToggle:layout.fitsSidebar)
                             if inlineError { feedback.padding(.horizontal,16).padding(.vertical,8) }
                             Conversation(desk:desk,windowHeight:proxy.size.height).id(desk.currentRow).clipped()
+                                // Slide the panels, but lay out selectable text at its destination width.
+                                .transaction(value:sidebar) { $0.animation = nil }
+                                .transaction(value:detail || desk.drawer != nil) { $0.animation = nil }
                         }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color.paper)
                     }
                     if detail || desk.drawer != nil {

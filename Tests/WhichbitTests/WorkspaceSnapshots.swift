@@ -357,3 +357,82 @@ import Testing
     #expect(desk.book.turns.last?.answer == final)
     print(visible ? "REPLAY visible layout p95" : "REPLAY offscreen p95",times.sorted()[170],"maximum",times.max()!,"over 100ms",times.filter { $0 > .milliseconds(100) }.count)
 }
+
+/// Run separately from bitmap snapshots so rasterization doesn't dominate.
+@Test(.enabled(if:ProcessInfo.processInfo.environment["WHICHBIT_INTERACTIONS"] == "1" &&
+                  ProcessInfo.processInfo.environment["WHICHBIT_DISPLAY"] == "1"))
+@MainActor func visibleInteractionProfile() async throws {
+    _ = NSApplication.shared
+    let workspace = TestWorkspace()
+    let desk = workspace.desk
+    defer { workspace.close() }
+    let live = ProcessInfo.processInfo.environment["WHICHBIT_PROFILE_MODEL"]
+    if let live {
+        desk.engine.api.port = 11486
+        desk.engine.model = live
+        await desk.engine.refresh()
+        try #require(desk.engine.ready)
+    }
+    let bounds = NSRect(x:0,y:0,width:965,height:672)
+    let window = NSWindow(contentRect:bounds,styleMask:[.borderless],backing:.buffered,defer:false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let host = NSHostingView(rootView:Root(desk:desk).frame(width:bounds.width,height:bounds.height))
+    window.contentView = host
+    host.frame = bounds
+    let sampler = DisplaySampler()
+    let link = host.displayLink(target:sampler,selector:#selector(DisplaySampler.tick(_:)))
+    defer { link.invalidate() }
+    window.center()
+    window.orderFrontRegardless()
+    link.add(to:.main,forMode:.common)
+    try await Task.sleep(for:.milliseconds(500))
+    func report(_ name: String) throws {
+        let gaps = sampler.gaps.sorted()
+        try #require(!gaps.isEmpty)
+        print("PROFILE",name,gaps.count,"p95",gaps[(gaps.count-1)*95/100],"max",gaps.last!,
+              "over50",gaps.filter { $0 >= 50 }.count,"over100",gaps.filter { $0 >= 100 }.count)
+        sampler.gaps.removeAll(keepingCapacity:true)
+    }
+    sampler.gaps.removeAll()
+    desk.toggleDrawer(.studio)
+    try await Task.sleep(for:.milliseconds(400))
+    let prompt = "Write 20 detailed numbered paragraphs about the field survey, fog and restoration. Cite the evidence for each paragraph."
+    let request = GenerationRequest(row:desk.currentRow,snapshot:desk.book,format:nil,prompt:prompt,
+                                    limit:6,model:live ?? "fixture",context:8192,style:ChatStyle(),api:desk.engine.api)
+    if live != nil {
+        desk.generate(focus:prompt)
+    } else {
+        desk.start(request,clearComposer:false) { _ in
+            for i in 1...160 {
+                try await Task.sleep(for:.milliseconds(80))
+                await MainActor.run {
+                    desk.streaming += i.isMultiple(of:8) ? "the canopy [1].\n\n" : "Fog gathered on the branches of "
+                }
+            }
+            return await MainActor.run { desk.streaming }
+        }
+    }
+    await desk.job?.value
+    try #require(desk.book.turns.last?.question == prompt)
+    try await Task.sleep(for:.milliseconds(400))
+    try report("stream")
+    for _ in 0..<4 {
+        desk.toggleDrawer(.sources)
+        try await Task.sleep(for:.milliseconds(400))
+        desk.toggleDrawer(.sources)
+        try await Task.sleep(for:.milliseconds(400))
+        try report("drawer")
+        desk.settings()
+        try await Task.sleep(for:.milliseconds(400))
+        desk.back()
+        try await Task.sleep(for:.milliseconds(400))
+        try report("settings")
+        desk.fly = .search
+        try await Task.sleep(for:.milliseconds(400))
+        desk.back()
+        try await Task.sleep(for:.milliseconds(400))
+        try report("search")
+    }
+    #expect(desk.page == .notebook && desk.fly == nil && desk.book.turns.count == 1)
+}

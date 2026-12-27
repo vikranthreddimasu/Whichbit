@@ -43,17 +43,13 @@ struct Conversation: View {
     @Bindable var desk: Desk
     let windowHeight: CGFloat
     @FocusState private var focused: Bool
-    @AppStorage("readingSize") private var readingSize = "Default"
     @AppStorage("showSuggestions") private var showSuggestions = true
     var book: Notebook { desk.book }
-    @State private var following = true
-    @State private var browsing = false
-    @State private var nearBottom = true
     var empty: Bool { book.turns.isEmpty && desk.visiblePending.isEmpty && desk.interrupted.isEmpty }
     var body: some View {
         VStack(spacing:0) {
             if empty { welcome }
-            else { chatLog }
+            else { ChatLog(desk:desk) }
             composer.background(Color.clear.trigger(.composerAdd)).chatColumn().padding(.top,12).padding(.bottom,18)
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -106,100 +102,6 @@ struct Conversation: View {
         return n == 1 ? "1 source" : "\(n) sources"
     }
 
-    @State private var position = ScrollPosition()
-    @State private var lastY: CGFloat = 0
-    // A request moves from pending to completed or interrupted in the same
-    // collection. Sibling lazy lists can reuse a stale row when its ID moves.
-    private enum Row: Identifiable {
-        case answer(Turn,streaming:Bool)
-        case interrupted(InterruptedRequest)
-        var id: UUID {
-            switch self {
-            case .answer(let turn,_): turn.id
-            case .interrupted(let request): request.id
-            }
-        }
-    }
-
-    private var transcript: [Row] {
-        var rows = book.turns.map { Row.answer($0,streaming:false) }
-        if let id = desk.requestID, !desk.visiblePending.isEmpty, book.turns.last?.id != id {
-            let pending = Turn(id:id,question:desk.visiblePending,answer:desk.visibleStreaming,
-                               model:desk.engine.model,evidence:[])
-            rows.append(.answer(pending,streaming:true))
-        }
-        rows.append(contentsOf:desk.interrupted.map(Row.interrupted))
-        return rows
-    }
-    var chatLog: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment:.leading,spacing:23) {
-                    ForEach(transcript) { row in
-                        VStack(alignment:.leading,spacing:23) {
-                            switch row {
-                            case .answer(let turn,let streaming):
-                                bubble(turn.question)
-                                Answer(desk:desk,turn:turn,streaming:streaming)
-                            case .interrupted(let item):
-                                InterruptedAnswer(desk:desk,item:item)
-                            }
-                        }.id(row.id)
-                    }
-                    Color.clear.frame(height:1).id("end")
-                }.padding(.top,22).padding(.horizontal,ChatLayout.textInset).chatColumn().frame(maxWidth:.infinity)
-            }
-            .clipped()
-            .scrollPosition($position)
-            .onScrollGeometryChange(for:CGFloat.self) { $0.visibleRect.minY } action: { _,y in
-                lastY = max(0,y)
-                if !following && browsing { desk.chatOffsets[desk.currentRow] = lastY }
-            }
-            .onChange(of:following) { _,value in
-                if value { desk.chatOffsets[desk.currentRow] = nil }
-                else if desk.chatOffsets[desk.currentRow] == nil { desk.chatOffsets[desk.currentRow] = lastY }
-            }
-            .onKeyPress(keys:[.pageUp,.home,.upArrow]) { _ in following = false; return .ignored }
-            .background {
-                if !desk.visiblePending.isEmpty {
-                    ReadingIntent { if following { following = false } }
-                }
-            }
-            .onScrollPhaseChange { _,phase in
-                if phase == .idle && browsing { following = nearBottom }
-                browsing = phase == .interacting || phase == .tracking || phase == .decelerating
-            }
-            .onScrollGeometryChange(for:Bool.self) { geometry in
-                geometry.contentSize.height - geometry.visibleRect.maxY < 32
-            } action: { _,nearEnd in
-                nearBottom = nearEnd
-                if browsing { following = nearEnd }
-            }
-            .overlay(alignment:.bottom) {
-                if !following {
-                    Action("Jump to latest","arrow.down") {
-                        following = true
-                        proxy.scrollTo("end",anchor:.bottom)
-                    }.background(Color.paper,in:Capsule()).padding(.bottom,8)
-                }
-            }
-            .onChange(of:desk.jump,initial:true) { _,id in
-                if let id { following = false; proxy.scrollTo(id,anchor:.top) }
-                else if let y = desk.chatOffsets[desk.currentRow] { following = false; position.scrollTo(y:y) }
-                else if following && !empty { proxy.scrollTo("end",anchor:.bottom) }
-            }
-            .onChange(of:desk.visibleStreaming) { _,_ in if following && !browsing { proxy.scrollTo("end",anchor:.bottom) } }
-            .onChange(of:book.turns.last?.id) { _,_ in if following && !browsing { proxy.scrollTo("end",anchor:.bottom) } }
-            .onChange(of:desk.visiblePending) { _,_ in if following && !browsing { proxy.scrollTo("end",anchor:.bottom) } }
-        }
-    }
-    func bubble(_ text: String) -> some View {
-        HStack {
-            Spacer(minLength:45)
-            Text(text).font(.reading(readingSize)).lineSpacing(4).textSelection(.enabled).padding(.horizontal,16).padding(.vertical,11)
-                .background(Color.wash,in:.rect(cornerRadius:18))
-        }
-    }
     var composer: some View {
         VStack(spacing:20 + min(9,max(0,(windowHeight - 700) / 22))) {
             TextField("Ask about your sources",text:$desk.composerText,prompt:Text(""),axis:.vertical)
@@ -272,6 +174,132 @@ struct Conversation: View {
     func send() { if !desk.busy && desk.fly == nil && canSend { desk.generate(focus:desk.question) } }
 }
 
+/// Share the notebook's array buffers and keep live text out of the list's
+/// dependencies. Only the active Answer needs to observe incoming tokens.
+struct ChatTranscript: RandomAccessCollection {
+    // A request moves from pending to completed or interrupted in the same
+    // collection. Sibling lazy lists can reuse a stale row when its ID moves.
+    enum Row: Identifiable {
+        case answer(Turn,streaming:Bool)
+        case interrupted(InterruptedRequest)
+        var id: UUID {
+            switch self {
+            case .answer(let turn,_): turn.id
+            case .interrupted(let request): request.id
+            }
+        }
+    }
+
+    private let turns: [Turn]
+    private let pending: Turn?
+    private let interrupted: [InterruptedRequest]
+
+    @MainActor init(desk: Desk) {
+        turns = desk.book.turns
+        interrupted = desk.interrupted
+        let question = desk.visiblePending
+        if let id = desk.requestID, !question.isEmpty {
+            pending = Turn(id:id,question:question,answer:"",model:desk.engine.model,evidence:[])
+        } else {
+            pending = nil
+        }
+    }
+
+    var startIndex: Int { 0 }
+    var endIndex: Int { turns.count + (pending == nil ? 0 : 1) + interrupted.count }
+    subscript(index: Int) -> Row {
+        if index < turns.count { return .answer(turns[index],streaming:false) }
+        if index == turns.count, let pending { return .answer(pending,streaming:true) }
+        return .interrupted(interrupted[index - turns.count - (pending == nil ? 0 : 1)])
+    }
+}
+
+
+private struct ChatLog: View {
+    let desk: Desk
+    var book: Notebook { desk.book }
+    @AppStorage("readingSize") private var readingSize = "Default"
+    @State private var following = true
+    @State private var browsing = false
+    @State private var nearBottom = true
+    @State private var position = ScrollPosition()
+    @State private var lastY: CGFloat = 0
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment:.leading,spacing:23) {
+                    ForEach(ChatTranscript(desk:desk)) { row in
+                        VStack(alignment:.leading,spacing:23) {
+                            switch row {
+                            case .answer(let turn,let streaming):
+                                bubble(turn.question)
+                                Answer(desk:desk,turn:turn,streaming:streaming)
+                            case .interrupted(let item):
+                                InterruptedAnswer(desk:desk,item:item)
+                            }
+                        }.id(row.id)
+                    }
+                    Color.clear.frame(height:1).id("end")
+                }.padding(.top,22).padding(.horizontal,ChatLayout.textInset).chatColumn().frame(maxWidth:.infinity)
+            }
+            .clipped()
+            .scrollPosition($position)
+            .onScrollGeometryChange(for:CGFloat.self) { $0.visibleRect.minY } action: { _,y in
+                lastY = max(0,y)
+                if !following && browsing { desk.chatOffsets[desk.currentRow] = lastY }
+            }
+            .onChange(of:following) { _,value in
+                if value { desk.chatOffsets[desk.currentRow] = nil }
+                else if desk.chatOffsets[desk.currentRow] == nil { desk.chatOffsets[desk.currentRow] = lastY }
+            }
+            .onKeyPress(keys:[.pageUp,.home,.upArrow]) { _ in following = false; return .ignored }
+            .background {
+                if !desk.visiblePending.isEmpty {
+                    ReadingIntent { if following { following = false } }
+                }
+            }
+            .onScrollPhaseChange { _,phase in
+                if phase == .idle && browsing { following = nearBottom }
+                browsing = phase == .interacting || phase == .tracking || phase == .decelerating
+            }
+            .onScrollGeometryChange(for:Bool.self) { geometry in
+                geometry.contentSize.height - geometry.visibleRect.maxY < 32
+            } action: { _,nearEnd in
+                nearBottom = nearEnd
+                if browsing { following = nearEnd }
+            }
+            .overlay(alignment:.bottom) {
+                if !following {
+                    Action("Jump to latest","arrow.down") {
+                        following = true
+                        proxy.scrollTo("end",anchor:.bottom)
+                    }.background(Color.paper,in:Capsule()).padding(.bottom,8)
+                }
+            }
+            .onChange(of:desk.jump,initial:true) { _,id in
+                if let id { following = false; proxy.scrollTo(id,anchor:.top) }
+                else if let y = desk.chatOffsets[desk.currentRow] { following = false; position.scrollTo(y:y) }
+                else if following { proxy.scrollTo("end",anchor:.bottom) }
+            }
+            // Packets that fit on the existing line require no scroll work.
+            .onScrollGeometryChange(for:CGFloat.self) { $0.contentSize.height } action: { old,height in
+                if following && !browsing && height > old && !desk.visiblePending.isEmpty {
+                    proxy.scrollTo("end",anchor:.bottom)
+                }
+            }
+            .onChange(of:book.turns.last?.id) { _,_ in if following && !browsing { proxy.scrollTo("end",anchor:.bottom) } }
+            .onChange(of:desk.visiblePending) { _,_ in if following && !browsing { proxy.scrollTo("end",anchor:.bottom) } }
+        }
+    }
+    func bubble(_ text: String) -> some View {
+        HStack {
+            Spacer(minLength:45)
+            Text(text).font(.reading(readingSize)).lineSpacing(4).textSelection(.enabled).padding(.horizontal,16).padding(.vertical,11)
+                .background(Color.wash,in:.rect(cornerRadius:18))
+        }
+    }
+}
+
 private struct SendStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
@@ -310,7 +338,7 @@ struct WhichbitMark: Shape {
 
 extension References {
     static func format(_ body: String,count: Int,selected: Int? = nil) -> AttributedString {
-        let text = body.replacing(/\[(\d+)\]/) { match in
+        let text = count == 0 || !body.contains("[") ? body : body.replacing(/\[(\d+)\]/) { match in
             guard let n = Int(match.1), n > 0, n <= count else { return String(match.0) }
             return "[\u{202F}\(n)\u{202F}](folio://ref/\(n))"
         }
@@ -345,7 +373,10 @@ struct Answer: View {
     var body: some View {
         VStack(alignment:.leading,spacing:11) {
             HStack(spacing:6) { Image(systemName:"cpu"); Text(ModelChoice.title(for:turn.model)) }.font(.captionUI).foregroundStyle(Color.muted)
-            let blocks = turn.answer.components(separatedBy:"\n\n")
+            // Only this answer observes the live buffer. The transcript,
+            // composer and previously committed answers keep their inputs.
+            let content = streaming ? desk.visibleStreaming : turn.answer
+            let blocks = content.components(separatedBy:"\n\n")
             let selected = desk.activeCitation(for:turn.id)
             VStack(alignment:.leading,spacing:16) {
                 ForEach(blocks.indices,id:\.self) { i in
@@ -355,7 +386,7 @@ struct Answer: View {
                                     selected:referenced ? selected : nil).equatable()
                 }
             }.tint(Color.emphasis).font(.reading(readingSize)).lineSpacing(5).textSelection(.enabled)
-                .onChange(of:turn.answer.isEmpty,initial:true) { _,empty in
+                .onChange(of:content.isEmpty,initial:true) { _,empty in
                     if streaming && !empty { Performance.event("Stream visible") }
                 }
                 .environment(\.openURL,OpenURLAction { url in
@@ -363,11 +394,12 @@ struct Answer: View {
                     desk.show(.passages(turn.evidence,n,turn.id)); return .handled
                 })
             if !streaming {
-                if let coverage = turn.coverage { Text(coverage).muted() }
-                if turn.cited.isEmpty { Text("No valid citations. Verify this answer against the retrieved passages.").font(.caption).foregroundStyle(.orange) }
+                let (citations,coverage) = turn.citationSummary
+                if let coverage { Text(coverage).muted() }
+                if citations.isEmpty { Text("No valid citations. Verify this answer against the retrieved passages.").font(.caption).foregroundStyle(.orange) }
                 HStack {
                     if !turn.evidence.isEmpty {
-                    Button { desk.show(.passages(turn.evidence,turn.cited.first ?? 1,turn.id)) } label: {
+                    Button { desk.show(.passages(turn.evidence,citations.first ?? 1,turn.id)) } label: {
                         Label("Passages (\(turn.evidence.count))",systemImage:"text.quote")
                             .padding(.horizontal,6).frame(height:28)
                     }.buttonStyle(HoverStyle()).font(.small)
