@@ -11,6 +11,20 @@ struct WhichbitApp: App {
                 .windowToolbarFullScreenVisibility(.onHover)
                 .preferredColorScheme(appearance == "System" ? nil : appearance == "Light" ? .light : .dark)
                 .task { delegate.desk = desk; await desk.engine.refresh() }
+                .task(priority:.background) {
+                    // First text focus can synchronously load Writing Tools.
+                    // Prime AppKit once after launch without taking focus.
+                    for _ in 0..<5 {
+                        do { try await Task.sleep(for:.seconds(1)) } catch { return }
+                        guard NSApp.isActive, let window = NSApp.keyWindow,
+                              !desk.busy, desk.fly == nil, !desk.settingUp else { continue }
+                        if window.firstResponder is NSTextView { return }
+                        let lastEvent = NSApp.currentEvent?.timestamp ?? 0
+                        guard ProcessInfo.processInfo.systemUptime - lastEvent > 0.75 else { continue }
+                        _ = NSTextInputContext.current
+                        return
+                    }
+                }
                 .onReceive(NotificationCenter.default.publisher(for:NSApplication.willTerminateNotification)) { _ in
                     if desk.engine.process?.isRunning == true { desk.engine.process?.terminate() }
                 }

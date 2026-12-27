@@ -19,7 +19,7 @@ struct GenerationRequest: Sendable {
         return broad || (format != nil && prompt.trimmed.isEmpty)
     }
 
-    func prepare() async throws -> ContextPlan {
+    @concurrent func prepare() async throws -> ContextPlan {
         var query = prompt
         if format == nil && style.followUps && prompt.terms.count < 5 {
             query += " " + (snapshot.turns.last?.question ?? "")
@@ -28,7 +28,24 @@ struct GenerationRequest: Sendable {
         return try ContextPlan(format:format,focus:prompt,evidence:ranked,history:snapshot.turns,context:context,limit:limit,style:style)
     }
 
-    func apply(_ result: String, evidence: [Evidence], to book: inout Notebook, recovery: String?) throws -> Output? {
+    enum PreparedResult: Sendable {
+        case chat(Turn)
+        case studio(Output)
+    }
+
+    @concurrent func prepareResult(_ result: String, evidence: [Evidence]) async throws -> PreparedResult {
+        try Task.checkCancellation()
+        let count = snapshot.selected.count
+        if let format {
+            let draft = try Ollama.Draft.parse(result,format:format,count:evidence.count,limit:limit,evidence:evidence)
+            return .studio(Output(id:id,title:draft.title,format:format,prompt:prompt,model:model,
+                                  items:draft.items,evidence:evidence,selectedCount:count))
+        }
+        return .chat(Turn(id:id,question:prompt,answer:result,model:model,evidence:evidence,selectedCount:count))
+    }
+
+    /// Recheck the destination against current data after asynchronous preparation.
+    func apply(_ result: PreparedResult, to book: inout Notebook, recovery: String?) throws -> Output? {
         guard book.id == row.notebook, book.chatID == row.chat || book.history?.contains(where:{ $0.id == row.chat }) == true else {
             throw Problem("The original conversation is no longer available.")
         }
@@ -38,13 +55,14 @@ struct GenerationRequest: Sendable {
                 throw Problem("The source changed while answering. Ask again with the current sources.")
             }
         }
-        if let format {
-            let draft = try Ollama.Draft.parse(result,format:format,count:evidence.count,limit:limit,evidence:evidence)
-            let output = Output(id:id,title:draft.title,format:format,prompt:prompt,model:model,items:draft.items,evidence:evidence,selectedCount:snapshot.selected.count)
+        let turn: Turn
+        switch result {
+        case .studio(let output):
             book.outputs.insert(output,at:0)
             return output
+        case .chat(let answer):
+            turn = answer
         }
-        let turn = Turn(id:id,question:prompt,answer:result,model:model,evidence:evidence,selectedCount:snapshot.selected.count)
         if book.chatID == row.chat {
             book.chatDate = Date()
             book.turns.append(turn)

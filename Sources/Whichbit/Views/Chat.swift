@@ -214,7 +214,6 @@ struct ChatTranscript: RandomAccessCollection {
     }
 }
 
-
 private struct ChatLog: View {
     let desk: Desk
     var book: Notebook { desk.book }
@@ -375,8 +374,8 @@ struct Answer: View {
             HStack(spacing:6) { Image(systemName:"cpu"); Text(ModelChoice.title(for:turn.model)) }.font(.captionUI).foregroundStyle(Color.muted)
             // Only this answer observes the live buffer. The transcript,
             // composer and previously committed answers keep their inputs.
-            let content = streaming ? desk.visibleStreaming : turn.answer
-            let blocks = content.components(separatedBy:"\n\n")
+            let live = streaming ? desk.visibleStreaming : nil
+            let blocks = live?.paragraphs ?? turn.answer.components(separatedBy:"\n\n")
             let selected = desk.activeCitation(for:turn.id)
             VStack(alignment:.leading,spacing:16) {
                 ForEach(blocks.indices,id:\.self) { i in
@@ -386,7 +385,7 @@ struct Answer: View {
                                     selected:referenced ? selected : nil).equatable()
                 }
             }.tint(Color.emphasis).font(.reading(readingSize)).lineSpacing(5).textSelection(.enabled)
-                .onChange(of:content.isEmpty,initial:true) { _,empty in
+                .onChange(of:live?.text.isEmpty ?? true,initial:true) { _,empty in
                     if streaming && !empty { Performance.event("Stream visible") }
                 }
                 .environment(\.openURL,OpenURLAction { url in

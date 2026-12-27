@@ -178,7 +178,7 @@ import Observation
         }
     }
     var pending = ""
-    var streaming = ""
+    var streaming = StreamedAnswer()
     var activity = ""
     var imports: ImportSession?
     let pool = ExtractionPool()
@@ -261,7 +261,7 @@ import Observation
     var firstTokenMilliseconds: Int?
     var requestID: UUID?
     var visiblePending: String { showingJob && (requestID == nil || book.turns.last?.id != requestID) ? pending : "" }
-    var visibleStreaming: String { showingJob ? streaming : "" }
+    var visibleStreaming: StreamedAnswer { showingJob ? streaming : StreamedAnswer() }
     func queue(_ value: Notebook, debounce: Bool = false) {
         store.enqueue(value,debounce:debounce) { [weak self] in
             guard let self else { return }

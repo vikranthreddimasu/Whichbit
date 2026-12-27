@@ -10,10 +10,19 @@ struct LibraryHit: Identifiable, Sendable {
     let icon: String
     let kind: String
 
+    /// Build display titles away from the keyboard and focus transaction.
+    @concurrent static func titleResults(_ query: String, active: Notebook, others: [NotebookSummary]) async throws -> [Self] {
+        try Task.checkCancellation()
+        let results = titles(query,in:[NotebookSummary(active)] + others)
+        try Task.checkCancellation()
+        return results
+    }
+
     static func titles(_ query: String, in catalog: [NotebookSummary]) -> [Self] {
         let value = query.trimmed
         var hits = [Self]()
         for book in catalog {
+            if Task.isCancelled { break }
             func append(_ target: Target, _ title: String, _ icon: String, _ label: String? = nil) {
                 if value.isEmpty || title.localizedCaseInsensitiveContains(value) {
                     hits.append(Self(id:ID(book:book.id,target:target),title:title.limited(120),icon:icon,kind:label ?? book.title.limited(21)))

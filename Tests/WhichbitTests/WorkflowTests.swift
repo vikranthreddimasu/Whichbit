@@ -23,7 +23,7 @@ import Testing
     let request = ask(desk)
     desk.composerText = request.prompt
     desk.start(request,clearComposer:true) { _ in throw Problem("Offline") }
-    desk.streaming = "Unverified text"
+    desk.streaming.append("Unverified text")
     desk.composerText = "Next draft"
     await desk.job?.value
     desk.flush()
@@ -378,8 +378,8 @@ func largeNotebookWorkflows() async throws {
         invalidated.withLock { $0 = true }
     }
     #expect(rows == ids)
-    desk.streaming = "First"
-    desk.streaming += " packet"
+    desk.streaming.append("First")
+    desk.streaming.append(" packet")
     #expect(!invalidated.withLock { $0 })
 
     desk.requestID = nil
@@ -393,4 +393,58 @@ func largeNotebookWorkflows() async throws {
     #expect(completed.map(\.id) == ids)
     guard case .answer(let turn,false) = completed.last else { Issue.record("Missing final answer"); return }
     #expect(turn.answer == "Done")
+}
+
+@Test func streamedParagraphBoundaries() {
+    var stream = StreamedAnswer()
+    var expected = ""
+    for fragment in ["", "Fog [1]", "\n", "\n", "**树", "🌲**", "\n\n\n", "\nNext", "\r\n", "\n", "e", "\u{301}", " end\n\n"] {
+        let old = stream
+        stream.append(fragment)
+        #expect(old.text == expected)
+        expected += fragment
+        #expect(stream.text == expected)
+        #expect(stream.paragraphs == expected.components(separatedBy:"\n\n"))
+    }
+}
+
+@Test func backgroundTitleResultsKeepOrder() async throws {
+    var active = Notebook.sample
+    active.chatDraft = "An unsent draft"
+    var other = Notebook.sample
+    other.id = UUID()
+    let others = [NotebookSummary(other)]
+    for query in ["", "Redwood", "fog", "An unsent draft", "missing-query"] {
+        let expected = LibraryHit.titles(query,in:[NotebookSummary(active)] + others)
+        let actual = try await LibraryHit.titleResults(query,active:active,others:others)
+        #expect(actual.map(\.id) == expected.map(\.id))
+        #expect(actual.map(\.title) == expected.map(\.title))
+    }
+}
+
+@Test(.enabled(if:ProcessInfo.processInfo.environment["WHICHBIT_BENCHMARK"] == "1"))
+func paragraphPreparationBenchmark() {
+    let fragments = (0..<600).map { $0.isMultiple(of:6) ? "canopy [1].\n\n" : "Fog over the forest 🌲 " }
+    var text = ""
+    var baseline = 0
+    let full = ContinuousClock().measure {
+        for fragment in fragments {
+            text += fragment
+            baseline += text.components(separatedBy:"\n\n").count
+        }
+    }
+    var snapshot = StreamedAnswer()
+    var published = snapshot
+    var incremental = 0
+    let elapsed = ContinuousClock().measure {
+        for fragment in fragments {
+            withExtendedLifetime(published) { snapshot.append(fragment) }
+            published = snapshot
+            incremental += published.paragraphs.count
+        }
+    }
+    #expect(baseline == incremental)
+    #expect(published.text == text)
+    #expect(published.paragraphs == text.components(separatedBy:"\n\n"))
+    print("PARAGRAPHS 600 updates full",full,"incremental",elapsed)
 }

@@ -29,8 +29,10 @@ struct QuickFind: View {
         let text = query
         var active = desk.book
         active.chatDraft = desk.question.isEmpty ? nil : desk.question
-        let catalog = [NotebookSummary(active)] + desk.others
-        matches = LibraryHit.titles(text,in:catalog)
+        let others = desk.others
+        guard let titles = try? await LibraryHit.titleResults(text,active:active,others:others),
+              !Task.isCancelled, query == text else { return }
+        matches = titles
         index = matches.firstIndex(where:available) ?? 0
         searching = matches.isEmpty && !text.trimmed.isEmpty
         guard !text.trimmed.isEmpty else { return }
@@ -39,10 +41,10 @@ struct QuickFind: View {
         guard !Task.isCancelled else { return }
         var ids = Set(matches.map(\.id))
         let store = desk.store
-        for summary in catalog {
-            let loaded = active.id == summary.id ? active : nil
+        for id in [active.id] + others.map(\.id) {
+            let loaded = active.id == id ? active : nil
             let worker = Task.detached(priority:.userInitiated) {
-                let book = try loaded ?? store.load(summary.id)
+                let book = try loaded ?? store.load(id)
                 return LibraryHit.search(text,in:[book])
             }
             do {
@@ -56,7 +58,9 @@ struct QuickFind: View {
                     guard !Task.isCancelled else { return }
                 }
             } catch {
-                if !Task.isCancelled { desk.error = "Could not search " + summary.title + ". " + error.localizedDescription }
+                guard !Task.isCancelled else { return }
+                let title = loaded?.title ?? others.first { $0.id == id }?.title ?? "notebook"
+                desk.error = "Could not search " + title + ". " + error.localizedDescription
             }
         }
     }
@@ -97,8 +101,7 @@ struct QuickFind: View {
             }.padding(17)
             Rule()
             if searching && matches.isEmpty {
-                // The initial title lookup is synchronous. Avoid creating a
-                // native spinner for a single layout before focus settles.
+                // Keep focus stable while the initial title list arrives.
                 if query.trimmed.isEmpty { Color.clear.frame(height:80) }
                 else { ProgressView().controlSize(.small).frame(height:80) }
             } else if matches.isEmpty {

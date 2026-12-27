@@ -73,7 +73,7 @@ extension Desk {
                     activity = ""
                     job = nil
                     pending = ""
-                    streaming = ""
+                    streaming = StreamedAnswer()
                 }
             }
             do {
@@ -88,9 +88,9 @@ extension Desk {
                 else {
                     result = try await request.api.generate(model:request.model,format:request.format,plan:plan,context:request.context,usage:{ [weak self] tokens in
                         await MainActor.run { if self?.requestID == request.id { self?.promptTokens = tokens } }
-                    }) { [weak self] text in
+                    }) { [weak self] snapshot in
                         await MainActor.run {
-                            guard let self, self.requestID == request.id, !text.isEmpty else { return }
+                            guard let self, self.requestID == request.id, !snapshot.text.isEmpty else { return }
                             self.lastProgress = Date()
                             if self.firstTokenMilliseconds == nil {
                                 Performance.event("First content")
@@ -98,7 +98,7 @@ extension Desk {
                                 self.firstTokenMilliseconds = Int((ProcessInfo.processInfo.systemUptime - started) * 1000)
                             }
                             if request.format == nil {
-                                self.streaming = text
+                                self.streaming = snapshot
                                 if Date().timeIntervalSince(self.lastPartialSave) >= 1 {
                                     self.recordPartial(request.id,reason:"Interrupted")
                                     self.lastPartialSave = Date()
@@ -111,13 +111,16 @@ extension Desk {
                 guard requestID == request.id else { return }
                 Performance.event("Last packet")
                 activity = request.format == nil ? "Finishing answer…" : "Checking result…"
+                let prepared = try await request.prepareResult(result,evidence:plan.evidence)
+                try Task.checkCancellation()
+                guard requestID == request.id else { return }
                 let id = request.row.notebook
                 while id != book.id {
                     guard let summary = others.first(where:{ $0.id == id }) else { return }
                     let recovery = recoveryPrompt
                     let target = try await Task.detached(priority:.userInitiated) { [store] in
                         var target = try store.load(id)
-                        _ = try request.apply(result,evidence:plan.evidence,to:&target,recovery:recovery)
+                        _ = try request.apply(prepared,to:&target,recovery:recovery)
                         target.modified = Date()
                         return target
                     }.value
@@ -133,7 +136,7 @@ extension Desk {
                     return
                 }
                 if id == book.id {
-                    let output = try request.apply(result,evidence:plan.evidence,to:&book,recovery:recoveryPrompt)
+                    let output = try request.apply(prepared,to:&book,recovery:recoveryPrompt)
                     recoveryPrompt = nil
                     save()
                     if let output, showingJob {
@@ -170,8 +173,10 @@ extension Desk {
 
     func recordPartial(_ id: UUID, reason: String) {
         guard let i = journal.state.requests.firstIndex(where:{ $0.id == id }) else { return }
-        journal.state.requests[i].reason = reason
-        if !streaming.isEmpty { journal.state.requests[i].partial = streaming }
+        var entry = journal.state.requests[i]
+        entry.reason = reason
+        if !streaming.text.isEmpty { entry.partial = streaming.text }
+        journal.state.requests[i] = entry
         journal.checkpoint()
     }
 

@@ -222,10 +222,10 @@ import Testing
         desk.requestID = UUID()
         desk.job = Task {}
         try await capture("waiting")
-        desk.streaming = String(repeating:"**Observations**\n\nWater collects on needles [1].\n\n",count:12)
+        desk.streaming.append(String(repeating:"**Observations**\n\nWater collects on needles [1].\n\n",count:12))
         desk.activity = "Writing answer · 4 of 5 sources"
         try await capture("streaming",width:965,height:620)
-        desk.streaming = ""
+        desk.streaming = StreamedAnswer()
         desk.destination = nil
         desk.requestID = nil
         desk.job = nil; desk.activity = ""; desk.pending = ""
@@ -333,15 +333,15 @@ import Testing
     for i in 0..<180 {
         try await Task.sleep(until:start.advanced(by:.milliseconds(167*i)),clock:.continuous)
         let tick = ContinuousClock.now
-        desk.streaming += packets[i % packets.count]
+        desk.streaming.append(packets[i % packets.count])
         await Task.yield()
         host.layoutSubtreeIfNeeded()
         if !visible { host.cacheDisplay(in:bounds,to:image) }
         times.append(tick.duration(to:.now))
     }
-    let final = desk.streaming + "Last sentence."
+    let final = desk.streaming.text + "Last sentence."
     desk.book.turns.append(Turn(id:id,question:desk.pending,answer:final,model:"fixture",evidence:[]))
-    desk.streaming = ""
+    desk.streaming = StreamedAnswer()
     desk.pending = ""
     desk.requestID = nil
     desk.destination = nil
@@ -407,10 +407,10 @@ import Testing
             for i in 1...160 {
                 try await Task.sleep(for:.milliseconds(80))
                 await MainActor.run {
-                    desk.streaming += i.isMultiple(of:8) ? "the canopy [1].\n\n" : "Fog gathered on the branches of "
+                    desk.streaming.append(i.isMultiple(of:8) ? "the canopy [1].\n\n" : "Fog gathered on the branches of ")
                 }
             }
-            return await MainActor.run { desk.streaming }
+            return await MainActor.run { desk.streaming.text }
         }
     }
     await desk.job?.value
