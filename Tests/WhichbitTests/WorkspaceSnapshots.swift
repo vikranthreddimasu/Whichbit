@@ -91,8 +91,8 @@ import Testing
             desk.book.turns = [
                 exchange("What did the team notice on foggy mornings?", "At Elk Ridge, the understory stayed damp until noon on foggy days. On two clear mornings, the top layer of litter was already dry by nine [2]."),
                 turn,
-                exchange("Could the difference be rainfall?", "The gauge in the clearing stayed dry that same week. That makes fog drip a plausible explanation for the water under the trees [2]."),
-                exchange("What should we measure next?", "Compare the sheltered grove with the **exposed ridge**. The team already plans to add a second set of gauges there [5].\n\nRepeat the measurements across seasons. A single week in July can’t tell us how much water the forest receives in a year [2].")
+                exchange("Could the difference be rainfall?", "The clearing stayed dry that week, which points to fog drip [2]."),
+                exchange("What should we measure next?", "Compare the sheltered grove with the **exposed ridge** [5].\n\nRepeat the measurements across seasons. A single week in July can’t tell us how much water the forest receives in a year [2].")
             ]
             func desktop(_ name:String) async throws {
                 try await capture(name,width:1512,height:982)
