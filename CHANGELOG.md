@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.0](https://github.com/vikranthreddimasu/Whichbit/releases/tag/v1.10.0)
+
+- Ask questions about ready sources while other files import. Retry individual files or skip duplicates.
+- Scroll back while an answer streams and jump to the latest paragraph when you’re ready. Retry or copy an interrupted answer without losing your draft.
+- Find passages, save a note, copy with sources or ask again from one row of icons below each answer.
+- Choose sources for Studio independently of chat. Preview notes and pick up quizzes and flashcards where you left off.
+
 ## [1.9.0](https://github.com/vikranthreddimasu/Whichbit/releases/tag/v1.9.0)
 
 - Open the active notebook first while the library loads in the background. Search shows title matches as it scans notebook contents.
