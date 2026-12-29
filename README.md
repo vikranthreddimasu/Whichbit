@@ -60,3 +60,7 @@ The package includes Ollama. Running the bare executable with SwiftPM requires a
 Issues and pull requests are welcome. Include your macOS version, model tag and a minimal example using fictional data. Never attach your own notebook or source documents to a public report. Run `scripts/swift test` before sending changes.
 
 Whichbit is released under the [MIT license](LICENSE). The packaged app includes [Ollama](https://github.com/ollama/ollama) and its third-party notices in Contents/Resources/Ollama. No model weights are distributed. Check the license for each model you download.
+
+## Project history
+
+Whichbit began as [Offline Notebook LM](https://github.com/vikranthreddimasu/Whichbit/tree/legacy). The native Mac app was developed separately before the two Git histories were joined here. The `legacy` branch preserves the earlier desktop app. [Original Whichbit releases and pull requests](https://github.com/vikranthreddimasu/Whichbit-archive) retain their original dates and discussion.
