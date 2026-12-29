@@ -14,7 +14,7 @@ If Whichbit quits during a local import, reopen that notebook and choose **Retry
 
 Search Sources for a title, file type or phrase. Text matches appear after titles. The notebook selection applies to every chat. In Studio, open the selected count to choose a different set for this creation. Apply commits the override. Escape or Cancel leaves the previous choice in place. Leaving the form restores the notebook default.
 
-Choose **Create note…** to edit an answer, preview formatting and save a note with passages. In a quiz, **Review from beginning** keeps answers and **Reset quiz** clears them. Flashcards and quizzes reopen at the last item. Leaving an audio overview stops playback. Resume starts at the beginning of the last spoken line. Stop and rewind clears the position.
+Choose the bookmark icon (**Save to notes…**) below an answer to edit an answer, preview formatting and save a note with passages. In a quiz, **Review from beginning** keeps answers and **Reset quiz** clears them. Flashcards and quizzes reopen at the last item. Leaving an audio overview stops playback. Resume starts at the beginning of the last spoken line. Stop and rewind clears the position.
 
 **Use as source** creates a snapshot of a Studio item. Follow **Derived from** to find the original. Exclude the snapshot when checking the underlying evidence independently. Coverage counts show how many selected sources supplied passages and how many were cited. Check the passages to assess whether they support a claim. Audio exports contain the script.
 

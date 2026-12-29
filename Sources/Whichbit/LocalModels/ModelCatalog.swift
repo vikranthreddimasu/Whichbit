@@ -36,7 +36,8 @@ struct ModelChoice: Identifiable {
     }
 
     static func title(for tag: String) -> String {
-        all.first { $0.id == tag }?.title ?? tag.replacingOccurrences(of:":latest",with:"")
+        if tag == "inkling-2-mini" || tag == "inkling-2-mini:latest" { return "Inkling 2 Mini" }
+        return all.first { $0.id == tag }?.title ?? tag.replacingOccurrences(of:":latest",with:"")
     }
     static func parse(_ input: String) -> String? {
         var tag = input.trimmed.lowercased()

@@ -371,7 +371,6 @@ struct Answer: View {
     @AppStorage("readingSize") private var readingSize = "Default"
     var body: some View {
         VStack(alignment:.leading,spacing:11) {
-            HStack(spacing:6) { Image(systemName:"cpu"); Text(ModelChoice.title(for:turn.model)) }.font(.captionUI).foregroundStyle(Color.muted)
             // Only this answer observes the live buffer. The transcript,
             // composer and previously committed answers keep their inputs.
             let live = streaming ? desk.visibleStreaming : nil
@@ -396,20 +395,16 @@ struct Answer: View {
                 let (citations,coverage) = turn.citationSummary
                 if let coverage { Text(coverage).muted() }
                 if citations.isEmpty { Text("No valid citations. Verify this answer against the retrieved passages.").font(.caption).foregroundStyle(.orange) }
-                HStack {
+                HStack(spacing:4) {
                     if !turn.evidence.isEmpty {
-                    Button { desk.show(.passages(turn.evidence,citations.first ?? 1,turn.id)) } label: {
-                        Label("Passages (\(turn.evidence.count))",systemImage:"text.quote")
-                            .padding(.horizontal,6).frame(height:28)
-                    }.buttonStyle(HoverStyle()).font(.small)
+                        IconButton("text.quote","Passages (\(turn.evidence.count))",tint:selected == nil ? .muted : .ink) {
+                            desk.show(.passages(turn.evidence,citations.first ?? 1,turn.id))
+                        }
                     }
-                    Spacer()
-                    Button { desk.show(.note(turn)) } label: {
-                        Label("Create note…",systemImage:"bookmark").padding(.horizontal,6).frame(height:28)
-                    }.buttonStyle(HoverStyle()).font(.small).help("Create note…")
+                    IconButton("bookmark","Save to notes…") { desk.show(.note(turn)) }
                     CopyButton(desk:desk,title:"Copy with sources") { References.markdown(turn.answer,turn.evidence) }
                     IconButton("arrow.clockwise","Ask again") { desk.generate(focus:turn.question) }.disabled(desk.busy)
-                }.foregroundStyle(Color.muted)
+                }.padding(.leading,-6)
             }
         }
     }

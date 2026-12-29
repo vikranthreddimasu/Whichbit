@@ -6,7 +6,7 @@ Production uses an assets-only Cloudflare Worker. The maintainer runs `cf deploy
 
 ## Desktop tour
 
-From the repository root, run `scripts/tour` on a Retina Mac with cwebp installed. It renders the real SwiftUI workspace with a scripted fictional field study in isolated AppKit windows at 1920 × 1080 points. It exports seven views per theme at 3840 × 2160 pixels and refreshes preview.png. The text and model states are fixtures, not live inference benchmarks. Never substitute personal notebooks.
+From the repository root, run `scripts/tour` on a Retina Mac with cwebp installed. It renders the real SwiftUI workspace with a scripted fictional field study in isolated AppKit windows at 1512 × 982 points. It exports seven views per theme at 3024 × 1964 pixels and refreshes preview.png. The tour uses prepared replies and a simulated [Inkling 2 Mini](https://ollama.com/library/inkling-2-mini) selection. It does not run inference. Never substitute personal notebooks.
 
 ## Publishing
 

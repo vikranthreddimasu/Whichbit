@@ -13,7 +13,9 @@ import Testing
     defer { desk.flush() }
     let sample = Notebook.sample
     let refs = sample.outputs[0].evidence
-    let turn = Turn(question:"How does fog reach the forest floor?",answer:"Water condenses on redwood needles and falls in droplets. During one rainless week, the gauges collected **12 mm** beneath the canopy [2].",model:"gemma4:12b",evidence:refs)
+    let website = ProcessInfo.processInfo.environment["WHICHBIT_WEBSITE"] == "1"
+    let model = website ? "inkling-2-mini:latest" : "gemma4:12b"
+    let turn = Turn(question:"How does fog reach the forest floor?",answer:"Water condenses on redwood needles and falls in droplets. During one rainless week, the gauges collected **12 mm** beneath the canopy [2].",model:model,evidence:refs)
     let quiz = Output(title:"Life at Elk Ridge",format:.quiz,model:"gemma4:12b",items:[Item(heading:"What is fog drip?",detail:"Condensed fog falling from leaves",citation:2,distractors:["Groundwater rising through roots","Rainfall in a clearing","Snow melting into streams"])],evidence:refs)
     let app = NSApplication.shared
     let originalAppearance = app.appearance
@@ -47,9 +49,9 @@ import Testing
         desk.panel = nil
         desk.drawer = nil
         desk.engine.online = true
-        desk.engine.models = [LocalModel(name:"gemma4:12b",size:8021618699)]
-        desk.engine.model = "gemma4:12b"
-        if ProcessInfo.processInfo.environment["WHICHBIT_WEBSITE"] == "1" {
+        desk.engine.models = [LocalModel(name:model,size:website ? 19_019_130_321 : 8_021_618_699)]
+        desk.engine.model = model
+        if website {
             // A fictional field study, rendered by the production workspace at desktop size.
             desk.settingUp = false
             desk.isFullScreen = true
@@ -57,7 +59,7 @@ import Testing
             desk.others = ["Coastal restoration", "Field methods", "Watershed survey", "Wildlife corridors"].map { Notebook(title:$0) }.map(NotebookSummary.init)
             desk.book.chatName = "Fog and soil moisture"
             func exchange(_ question:String,_ answer:String) -> Turn {
-                Turn(question:question,answer:answer,model:"gemma4:12b",evidence:refs)
+                Turn(question:question,answer:answer,model:model,evidence:refs)
             }
             desk.book.history = [
                 ConversationLog(turns:[exchange("What happens in spring?", "Volunteers will count surviving sprouts and repeat the survey [5].")],name:"Spring survey plan",pinned:true),
@@ -72,7 +74,7 @@ import Testing
                 exchange("What should we measure next?", "Compare the sheltered grove with the **exposed ridge**. The team already plans to add a second set of gauges there [5].\n\nRepeat the measurements across seasons. A single week in July can’t tell us how much water the forest receives in a year [2].")
             ]
             func desktop(_ name:String) async throws {
-                try await capture(name,width:1920,height:1080)
+                try await capture(name,width:1512,height:982)
             }
             try await desktop("chats")
             desk.drawer = .sources
