@@ -3,7 +3,6 @@ import SwiftUI
 private enum ChatLayout {
     static let width: CGFloat = 810
     static let gutter: CGFloat = 24
-    static let textInset: CGFloat = 16
 }
 
 private extension View {
@@ -168,7 +167,7 @@ struct Conversation: View {
                 .onTapGesture { focused = true }
                 .shadow(color:.black.opacity(0.055),radius:9,y:3)
                 .shadow(color:.black.opacity(0.04),radius:2,y:1)
-        }.overlay(RoundedRectangle(cornerRadius:23).strokeBorder(focused ? Color.muted.opacity(0.68):Color.fieldLine).allowsHitTesting(false))
+        }.overlay(RoundedRectangle(cornerRadius:23).strokeBorder(focused ? Color.muted.opacity(0.40):Color.fieldLine).allowsHitTesting(false))
     }
     var canSend: Bool { !desk.question.trimmed.isEmpty && !book.selected.isEmpty }
     func send() { if !desk.busy && desk.fly == nil && canSend { desk.generate(focus:desk.question) } }
@@ -222,34 +221,39 @@ private struct ChatLog: View {
     @State private var browsing = false
     @State private var nearBottom = true
     @State private var position = ScrollPosition()
-    @State private var lastY: CGFloat = 0
+    // Pixel offsets are restoration data, not view state.
+    @MainActor private final class Viewport {
+        var y: CGFloat = 0
+        let answers = AnswerCache()
+    }
+    @State private var viewport = Viewport()
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment:.leading,spacing:23) {
+                LazyVStack(alignment:.leading,spacing:26) {
                     ForEach(ChatTranscript(desk:desk)) { row in
-                        VStack(alignment:.leading,spacing:23) {
+                        VStack(alignment:.leading,spacing:22) {
                             switch row {
                             case .answer(let turn,let streaming):
                                 bubble(turn.question)
-                                Answer(desk:desk,turn:turn,streaming:streaming,isLatest:turn.id == book.turns.last?.id)
+                                Answer(desk:desk,turn:turn,streaming:streaming,isLatest:turn.id == book.turns.last?.id,cache:viewport.answers)
                             case .interrupted(let item):
                                 InterruptedAnswer(desk:desk,item:item)
                             }
                         }.id(row.id)
                     }
                     Color.clear.frame(height:1).id("end")
-                }.padding(.top,22).padding(.horizontal,ChatLayout.textInset).chatColumn().frame(maxWidth:.infinity)
+                }.padding(.top,22).chatColumn().frame(maxWidth:.infinity)
             }
             .clipped()
             .scrollPosition($position)
             .onScrollGeometryChange(for:CGFloat.self) { $0.visibleRect.minY } action: { _,y in
-                lastY = max(0,y)
-                if !following && browsing { desk.chatOffsets[desk.currentRow] = lastY }
+                viewport.y = max(0,y)
+                if !following && browsing { desk.chatOffsets[desk.currentRow] = viewport.y }
             }
             .onChange(of:following) { _,value in
                 if value { desk.chatOffsets[desk.currentRow] = nil }
-                else if desk.chatOffsets[desk.currentRow] == nil { desk.chatOffsets[desk.currentRow] = lastY }
+                else if desk.chatOffsets[desk.currentRow] == nil { desk.chatOffsets[desk.currentRow] = viewport.y }
             }
             .onKeyPress(keys:[.pageUp,.home,.upArrow]) { _ in following = false; return .ignored }
             .background {
@@ -267,12 +271,18 @@ private struct ChatLog: View {
                 nearBottom = nearEnd
                 if browsing { following = nearEnd }
             }
+            .overlay(alignment:.top) {
+                LinearGradient(colors:[Color.paper,Color.paper.opacity(0)],startPoint:.top,endPoint:.bottom)
+                    .frame(height:14).allowsHitTesting(false).accessibilityHidden(true)
+            }
             .overlay(alignment:.bottom) {
                 if !following {
-                    Action("Jump to latest","arrow.down") {
+                    IconButton("arrow.down","Jump to latest",tint:.ink) {
                         following = true
                         proxy.scrollTo("end",anchor:.bottom)
-                    }.background(Color.paper,in:Capsule()).padding(.bottom,8)
+                    }.padding(3).background(Color.surface,in:Circle())
+                        .overlay(Circle().strokeBorder(Color.seam).allowsHitTesting(false))
+                        .shadow(color:.black.opacity(0.09),radius:4,y:2).padding(.bottom,8)
                 }
             }
             .onChange(of:desk.jump,initial:true) { _,id in
@@ -294,7 +304,8 @@ private struct ChatLog: View {
         HStack {
             Spacer(minLength:45)
             Text(text).font(.reading(readingSize)).lineSpacing(4).textSelection(.enabled).padding(.horizontal,16).padding(.vertical,11)
-                .background(Color.wash,in:.rect(cornerRadius:18))
+                .background(Color.question,in:.rect(cornerRadius:21))
+                .frame(maxWidth:568,alignment:.trailing)
         }
     }
 }
@@ -337,16 +348,26 @@ struct WhichbitMark: Shape {
 
 extension References {
     static func format(_ body: String,count: Int,selected: Int? = nil) -> AttributedString {
-        let text = count == 0 || !body.contains("[") ? body : body.replacing(/\[(\d+)\]/) { match in
-            guard let n = Int(match.1), n > 0, n <= count else { return String(match.0) }
-            return "[\u{202F}\(n)\u{202F}](folio://ref/\(n))"
+        var text = body
+        if count > 0 {
+            var start = body.startIndex
+            var linked = ""
+            for (range,numbers) in groups(in:body) {
+                linked += body[start..<range.lowerBound]
+                linked += numbers.map { n in
+                    guard (1...count).contains(n) else { return "[\(n)]" }
+                    return "[\\[\(n)\\]](folio://ref/\(n))"
+                }.joined(separator:"\u{2009}")
+                start = range.upperBound
+            }
+            if start != body.startIndex { text = linked + body[start...] }
         }
         var result = (try? AttributedString(markdown:text,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace))) ?? AttributedString(body)
         for run in result.runs where run.link?.scheme == "folio" {
             let active = run.link?.lastPathComponent == selected.map(String.init)
             result[run.range].font = Font.system(size:12,weight:.semibold)
-            result[run.range].foregroundColor = active ? Color.paper : Color.emphasis
-            result[run.range].backgroundColor = active ? Color.ink : Color.track
+            result[run.range].foregroundColor = active ? Color.paper : Color.citation
+            if active { result[run.range].backgroundColor = Color.ink }
         }
         return result
     }
@@ -358,18 +379,50 @@ private struct AnswerParagraph: View, Equatable {
     let content: String
     let literal: Bool
     let count: Int
-    let selected: Int?
     var body: some View {
-        Text(literal ? AttributedString(content) : References.format(content,count:count,selected:selected))
+        Text(literal ? AttributedString(content) : References.format(content,count:count))
     }
 }
 
-struct Answer: View {
+// Only completed answers enter this bounded cache. The chat owns it, so
+// changing conversations releases its contents. Selected links are transient.
+@MainActor final class AnswerCache {
+    private final class Entry {
+        let body: String
+        let count: Int
+        let text: AttributedString
+        init(_ body:String,_ count:Int,_ text:AttributedString) {
+            self.body = body
+            self.count = count
+            self.text = text
+        }
+    }
+    private let entries = NSCache<NSUUID,Entry>()
+    init() {
+        entries.countLimit = 128
+        entries.totalCostLimit = 1_000_000
+    }
+    func text(for turn:Turn, selected:Int?) -> AttributedString {
+        let count = turn.evidence.count
+        let key = turn.id as NSUUID
+        if selected == nil, let entry = entries.object(forKey:key),
+           entry.count == count, entry.body == turn.answer { return entry.text }
+        let text = References.format(turn.answer,count:count,selected:selected)
+        if selected == nil {
+            entries.setObject(Entry(turn.answer,count,text),forKey:key,cost:turn.answer.utf8.count)
+        }
+        return text
+    }
+}
+
+private struct Answer: View {
     let desk: Desk
     let turn: Turn
     let streaming: Bool
     let isLatest: Bool
+    let cache: AnswerCache
     @State private var hovering = false
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @FocusState private var toolsFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @AppStorage("readingSize") private var readingSize = "Default"
@@ -378,14 +431,18 @@ struct Answer: View {
             // Only this answer observes the live buffer. The transcript,
             // composer and previously committed answers keep their inputs.
             let live = streaming ? desk.visibleStreaming : nil
-            let blocks = live?.paragraphs ?? turn.answer.components(separatedBy:"\n\n")
             let selected = desk.activeCitation(for:turn.id)
-            VStack(alignment:.leading,spacing:16) {
-                ForEach(blocks.indices,id:\.self) { i in
-                    let referenced = blocks[i].contains("[")
-                    AnswerParagraph(content:blocks[i],literal:streaming && i == blocks.count-1,
-                                    count:referenced ? turn.evidence.count : 0,
-                                    selected:referenced ? selected : nil).equatable()
+            Group {
+                if let live {
+                    let blocks = live.paragraphs
+                    VStack(alignment:.leading,spacing:16) {
+                        ForEach(blocks.indices,id:\.self) { i in
+                            AnswerParagraph(content:blocks[i],literal:i == blocks.count-1,
+                                            count:turn.evidence.count).equatable()
+                        }
+                    }
+                } else {
+                    Text(cache.text(for:turn,selected:selected))
                 }
             }.tint(Color.emphasis).font(.reading(readingSize)).lineSpacing(5).textSelection(.enabled)
                 .onChange(of:live?.text.isEmpty ?? true,initial:true) { _,empty in
@@ -396,25 +453,32 @@ struct Answer: View {
                     desk.show(.passages(turn.evidence,n,turn.id)); return .handled
                 })
             if !streaming {
-                let reveal = isLatest || hovering || toolsFocused
+                let reveal = isLatest || hovering || toolsFocused || voiceOver || NSWorkspace.shared.isSwitchControlEnabled
                 let (citations,coverage) = turn.citationSummary
                 if let coverage { Text(coverage).muted() }
                 if citations.isEmpty { Text("No valid citations. Verify this answer against the retrieved passages.").font(.caption).foregroundStyle(.orange) }
-                HStack(spacing:4) {
-                    if !turn.evidence.isEmpty {
-                        IconButton("text.quote","Passages (\(turn.evidence.count))",tint:selected == nil ? .muted : .ink) {
-                            desk.show(.passages(turn.evidence,citations.first ?? 1,turn.id))
+                // Skip constructing four hidden buttons as older rows scroll into view.
+                // Retain the focus order for keyboard and assistive navigation.
+                Group {
+                    if reveal || NSApp.isFullKeyboardAccessEnabled {
+                        HStack(spacing:4) {
+                            if !turn.evidence.isEmpty {
+                                IconButton("text.quote","Passages (\(turn.evidence.count))",tint:selected == nil ? .muted : .ink) {
+                                    desk.show(.passages(turn.evidence,citations.first ?? 1,turn.id))
+                                }
+                            }
+                            IconButton("bookmark","Save to notes…") { desk.show(.note(turn)) }
+                            CopyButton(desk:desk,title:"Copy with sources") { References.markdown(turn.answer,turn.evidence) }
+                            IconButton("arrow.clockwise","Ask again") { desk.generate(focus:turn.question) }.disabled(desk.busy)
                         }
+                        .padding(.leading,-6)
+                        .focused($toolsFocused)
+                        .opacity(reveal ? 1 : 0.001)
+                        .allowsHitTesting(reveal)
+                    } else {
+                        Color.clear.frame(height:28).accessibilityHidden(true)
                     }
-                    IconButton("bookmark","Save to notes…") { desk.show(.note(turn)) }
-                    CopyButton(desk:desk,title:"Copy with sources") { References.markdown(turn.answer,turn.evidence) }
-                    IconButton("arrow.clockwise","Ask again") { desk.generate(focus:turn.question) }.disabled(desk.busy)
                 }
-                .padding(.leading,-6)
-                // Keep the row in the focus order and reserve its space as the pointer moves.
-                .focused($toolsFocused)
-                .opacity(reveal ? 1 : 0.001)
-                .allowsHitTesting(reveal)
                 .animation(reducedMotion ? nil : .easeOut(duration:0.1),value:reveal)
             }
         }

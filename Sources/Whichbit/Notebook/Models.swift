@@ -56,8 +56,23 @@ struct Turn: Identifiable, Codable {
 }
 
 enum References {
+    // The model can return either [2] [5] or [2, 5]. Keep ordinary Markdown
+    // links intact and never silently discard an out-of-range number.
+    private static let citation = try! NSRegularExpression(pattern:#"\[([0-9]+(?:[ \t]*,[ \t]*[0-9]+)*)\](?!\()"#)
+
+    static func groups(in text: String) -> [(Range<String.Index>, [Int])] {
+        guard text.contains("[") else { return [] }
+        return citation.matches(in:text,range:NSRange(text.startIndex...,in:text)).compactMap { match in
+            guard let range = Range(match.range,in:text), let inner = Range(match.range(at:1),in:text) else { return nil }
+            let parts = text[inner].split(separator:",")
+            let numbers = parts.compactMap { Int($0.trimmingCharacters(in:.whitespaces)) }
+            return numbers.count == parts.count ? (range,numbers) : nil
+        }
+    }
+
     static func numbers(_ text: String, count: Int) -> [Int] {
-        Set(text.matches(of: /\[(\d+)\]/).compactMap { Int($0.1) }.filter { $0 > 0 && $0 <= count }).sorted()
+        guard count > 0 else { return [] }
+        return Set(groups(in:text).flatMap { $0.1 }.filter { (1...count).contains($0) }).sorted()
     }
     static func markdown(_ body: String, _ refs: [Evidence]) -> String {
         guard !refs.isEmpty else { return body }

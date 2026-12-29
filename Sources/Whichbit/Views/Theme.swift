@@ -17,6 +17,8 @@ extension Color {
     static let muted = pair(0x565b62,0xb4b4b4)
     static let faint = pair(0x666c74,0x969696)
     static let edge = pair(0xdfe1e5,0x303030)
+    static let citation = pair(0x355f81,0xa1c7e5)
+    static let question = pair(0xeff1f4,0x1e1e1e)
     static let wash = pair(0xedeff2,0x252525)
     static let soft = pair(0xf6f7f9,0x191919)
     static let composer = pair(0xffffff,0x2f2f2f)
@@ -261,18 +263,22 @@ struct SideRow: View {
     var action: () -> Void
     var body: some View {
         Button(action:action) {
-            HStack(spacing:9) {
+            HStack(spacing:8) {
                 Image(systemName:symbol).font(.system(size:14)).frame(width:19).foregroundStyle(Color.ink.opacity(0.82))
-                Text(name).font(selected ? .ui.weight(.medium):.ui).lineLimit(1)
+                Text(name).font(selected ? .workspace(15).weight(.medium):.workspace(15)).lineLimit(1)
                 Spacer(minLength:0)
                 if !key.isEmpty { Text(key).foregroundStyle(Color.faint).font(.system(size:12)).lineLimit(1).monospacedDigit() }
-            }.padding(.horizontal,10).frame(height:32).selectedRow(selected)
+            }.padding(.leading,8).padding(.trailing,10).frame(height:34).selectedRow(selected)
         }.buttonStyle(HoverStyle()).accessibilityAddTraits(selected ? .isSelected:[])
     }
 }
 extension Font {
+    private static let smallReading = workspace(13)
+    private static let defaultReading = workspace(15)
+    private static let largeReading = workspace(17)
+
     static func reading(_ size: String) -> Font {
-        .system(size:size == "Small" ? 13 : size == "Large" ? 17 : 14.5)
+        size == "Small" ? smallReading : size == "Large" ? largeReading : defaultReading
     }
 }
 

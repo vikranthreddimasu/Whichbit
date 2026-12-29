@@ -15,7 +15,7 @@ tabs.addEventListener('click', event => {
   if (!selected) return
   const shot = selected.dataset.shot
   for (const button of tabs.children) button.setAttribute('aria-pressed', String(button === selected))
-  const file = shot + '.webp?v=1101'
+  const file = shot + '.webp?v=1102'
   document.querySelector('picture source').srcset = '/light-' + file
   screenImage.src = '/' + file
   screenImage.alt = selected.textContent + ' in Whichbit. ' + captions[shot]

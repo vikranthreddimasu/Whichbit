@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.10.2](https://github.com/vikranthreddimasu/Whichbit/releases/tag/v1.10.2)
+
+- Long chats scroll more smoothly. Whichbit reuses formatted answers and loads earlier reply controls on demand.
+- Each number in a citation group opens its own passage.
+- The sidebar keeps the start of long titles visible. Answers now line up with the composer.
+
 ## [1.10.1](https://github.com/vikranthreddimasu/Whichbit/releases/tag/v1.10.1)
 
 - The latest reply keeps its tools visible. Hover over an earlier answer or tab to its tools to show them without moving the conversation.

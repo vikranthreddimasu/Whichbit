@@ -168,7 +168,7 @@ struct Root: View {
             }
             Button { desk.openFly(.books) } label: {
                 HStack(spacing:6) {
-                    Text(desk.book.title).lineLimit(1).truncationMode(.middle).font(.heading)
+                    Text(desk.book.title).lineLimit(1).truncationMode(.tail).font(.system(size:14,weight:.medium))
                     Image(systemName:"chevron.down").font(.system(size:10,weight:.medium)).foregroundStyle(Color.muted)
                 }.padding(.horizontal,7).frame(height:30)
             }.buttonStyle(HoverStyle()).trigger(.books).disabled(desk.navigationBlocked).help("Switch notebooks")
@@ -189,7 +189,7 @@ struct Root: View {
                     HStack(spacing:6) {
                         Image(systemName:target == .sources ? "doc.on.doc":"square.grid.2x2")
                         if labels { Text(target.rawValue) }
-                    }.font(.control).foregroundStyle(desk.drawer == target ? Color.ink:Color.muted)
+                    }.font(.workspace(13.5)).foregroundStyle(desk.drawer == target ? Color.ink:Color.muted)
                         .padding(.horizontal,9).frame(height:30)
                 }.selectedRow(desk.drawer == target).buttonStyle(HoverStyle())
                     .accessibilityAddTraits(desk.drawer == target ? .isSelected:[])

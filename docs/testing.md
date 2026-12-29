@@ -79,6 +79,7 @@ Exercise scrolling up, text selection and Jump to latest while a long answer str
 
 ### Workload checks
 
+- Run `WHICHBIT_SCROLL=1 scripts/swift test -c release --filter scrollLongConversation` on an idle Mac. It scrolls a hidden 500-turn conversation up, down and up again in 360 steps per pass. Compare the first pass and the return passes on the same Mac with the same keyboard and accessibility settings. Each step includes a run-loop yield and layout. The timings exclude display presentation and trackpad input.
 - Run `WHICHBIT_REPLAY=1 scripts/swift test -c release --filter replayConversation` for a 30-second replay over 500 prior turns. The timer covers state update, yielding, layout and caching a full window bitmap. It excludes display presentation. Inspect the physical window separately for selection, reading position and hitches.
 - Run `WHICHBIT_BENCHMARK=1 scripts/swift test -c release --filter largeNotebookWorkflows` for source search and actual atomic writes and reloads at 50, 200 and 500 turns. The fixture is synthetic. Record file sizes with times.
 - Run `scripts/swift test --filter headerOverScanAndNativeText` to check a digital heading over a raster body, a native text page and a blank page. The body fact must survive extraction. This exercises Vision on the host.

@@ -7,8 +7,6 @@ struct NotebookSidebar: View {
         let id: ChatRowID
         let chat: NotebookSummary.Chat
     }
-    @State private var hoveredChat: ChatRowID?
-    @State private var hover: UUID?
 
     private var notebooks: [NotebookSummary] {
         desk.catalog.sorted {
@@ -30,19 +28,19 @@ struct NotebookSidebar: View {
                 Text("Whichbit").font(.system(size:20,weight:.semibold)).tracking(-0.55)
                 Spacer()
                 IconButton("books.vertical","Open library  ⌘O") { desk.openLibrary() }.disabled(desk.navigationBlocked)
-            }.padding(.leading,10).padding(.trailing,4).frame(height:42).padding(.bottom,7)
+            }.padding(.leading,8).padding(.trailing,4).frame(height:48).padding(.bottom,10)
             SideRow(symbol:"square.and.pencil",name:"New chat",key:"⌘T") { desk.startChat() }.disabled(desk.navigationBlocked)
             SideRow(symbol:"magnifyingglass",name:"Search",key:"⌘K") { desk.fly = .search }
             HStack {
-                Text("Notebooks").font(.sectionLabel).foregroundStyle(Color.faint)
+                Text("Notebooks").font(.workspace(14.5)).foregroundStyle(Color.faint)
                 Spacer()
                 IconButton("plus","New notebook  ⌘N") { desk.fly = .create }.disabled(desk.navigationBlocked)
-            }.padding(.leading,10).padding(.trailing,4).frame(height:34).padding(.top,16)
+            }.padding(.leading,8).padding(.trailing,4).frame(height:34).padding(.top,16)
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing:2) {
                         ForEach(notebooks) { book in
-                            notebookRow(book).id(book.id)
+                            SidebarHover { notebookRow(book,over:$0) }.id(book.id)
                             if desk.expandedNotebooks.contains(book.id) { conversations(book) }
                         }
                     }.padding(.bottom,12)
@@ -63,13 +61,12 @@ struct NotebookSidebar: View {
                 SideRow(symbol:"exclamationmark.circle",name:"Download failed") { desk.settings(.models) }
             }
             SideRow(symbol:"gearshape",name:"Settings",key:"⌘,") { desk.settings() }.padding(.vertical,9)
-        }.foregroundStyle(Color.navigation).padding(.horizontal,10)
+        }.foregroundStyle(Color.navigation).padding(.horizontal,9)
     }
 
-    private func notebookRow(_ book: NotebookSummary) -> some View {
+    private func notebookRow(_ book: NotebookSummary,over: Bool) -> some View {
         let active = book.id == desk.book.id
         let open = desk.expandedNotebooks.contains(book.id)
-        let over = hover == book.id
         let selected = active && !open
         let disclosure = open ? "Collapse" : "Expand"
         return HStack(spacing:0) {
@@ -91,8 +88,8 @@ struct NotebookSidebar: View {
                 desk.openNotebook(book)
                 setExpanded(true,book.id)
             } label: {
-                Text(book.title).font(.system(size:14,weight:active ? .semibold:.medium))
-                    .lineLimit(1).truncationMode(.middle).padding(.leading,4)
+                Text(book.title).font(.system(size:15,weight:active ? .medium:.regular))
+                    .lineLimit(1).truncationMode(.tail).padding(.leading,4)
                     .frame(maxWidth:.infinity,alignment:.leading).frame(height:32)
             }.buttonStyle(RowPressStyle()).disabled(desk.navigationBlocked).help(book.title)
                 .accessibilityAddTraits(active ? .isSelected:[])
@@ -102,9 +99,8 @@ struct NotebookSidebar: View {
                 desk.openNotebook(book) { desk.startChat() }
                 setExpanded(true,book.id)
             }.disabled(desk.navigationBlocked)
-        }.padding(.leading,5.5).padding(.trailing,4)
+        }.padding(.leading,3).padding(.trailing,4)
             .navigationRow(selected:selected,hovered:over)
-            .onHover { inside in if inside { hover = book.id } else if hover == book.id { hover = nil } }
     }
 
     private func setExpanded(_ open: Bool,_ id: UUID) {
@@ -121,7 +117,7 @@ struct NotebookSidebar: View {
             i < 5 || chat.pinned == true || chat.id == book.chatID ? chat : nil
         }
         ForEach(visible.map { ChatRow(id:ChatRowID(notebook:book.id,chat:$0.id),chat:$0) }) { item in
-            conversation(item).id(item.id)
+            SidebarHover { conversation(item,hovered:$0) }.id(item.id)
         }
         if all || visible.count < chats.count {
             Button {
@@ -131,15 +127,15 @@ struct NotebookSidebar: View {
             } label: {
                 Text(all ? "Show fewer" : "Show all (\(chats.count))").muted()
                     .padding(.horizontal,10).frame(height:30)
-            }.buttonStyle(HoverStyle()).frame(maxWidth:.infinity,alignment:.leading).padding(.leading,28)
+            }.buttonStyle(HoverStyle()).frame(maxWidth:.infinity,alignment:.leading).padding(.leading,25)
         }
     }
 
-    private func conversation(_ item: ChatRow) -> some View {
+    private func conversation(_ item: ChatRow,hovered: Bool) -> some View {
         let row = item.id
         let chat = item.chat
         let selected = desk.book.id == row.notebook && row.chat == desk.book.chatID
-        let over = hoveredChat == row || desk.fly == .chat(row)
+        let over = hovered || desk.fly == .chat(row)
         return HStack(spacing:0) {
             Button {
                 if !selected {
@@ -149,9 +145,9 @@ struct NotebookSidebar: View {
                 }
                 desk.focusRequest += 1
             } label: {
-                Text(chat.title).lineLimit(1).truncationMode(.middle).font(.workspace(14))
+                Text(chat.title).lineLimit(1).truncationMode(.tail).font(.workspace(15))
                     .foregroundStyle(selected ? Color.ink : Color.navigation)
-                    .padding(.leading,10).frame(maxWidth:.infinity,alignment:.leading).frame(height:32)
+                    .padding(.leading,35).frame(maxWidth:.infinity,alignment:.leading).frame(height:32)
             }.buttonStyle(RowPressStyle()).help(chat.title)
                 .accessibilityAddTraits(selected ? .isSelected:[])
                 .accessibilityValue(chat.pinned == true ? "Pinned":"")
@@ -162,8 +158,20 @@ struct NotebookSidebar: View {
             }.disabled(desk.busy)
         }.padding(.trailing,4).navigationRow(selected:selected,hovered:over)
             .disabled(desk.navigationBlocked)
-            .onHover { inside in if inside { hoveredChat = row } else if hoveredChat == row { hoveredChat = nil } }
             .secondaryClick { if !desk.busy { desk.openFly(.chat(row)) } }
-            .trigger(.chat(row)).padding(.leading,28)
+            .trigger(.chat(row))
+    }
+}
+
+// Keep pointer changes local so moving across rows doesn't rebuild the catalog.
+private struct SidebarHover<Content: View>: View {
+    @State private var hovered = false
+    @ViewBuilder let content: (Bool) -> Content
+
+    var body: some View {
+        content(hovered)
+            .contentShape(Rectangle())
+            .onHover { hovered = $0 }
+            .onDisappear { hovered = false }
     }
 }
