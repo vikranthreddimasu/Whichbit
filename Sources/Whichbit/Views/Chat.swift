@@ -12,25 +12,52 @@ private extension View {
     }
 }
 
+/// Selectable Text can consume a drag before a SwiftUI gesture sees it.
+/// Observe intent in this viewport without intercepting the native selection.
+private struct ReadingIntent: NSViewRepresentable {
+    let detach: () -> Void
+
+    final class Viewport: NSView {
+        var detach: (() -> Void)?
+        private var monitor: Any?
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.leftMouseDragged,.scrollWheel]) { [weak self] event in
+                guard let self, let window = self.window, event.window === window,
+                      self.visibleRect.contains(self.convert(event.locationInWindow,from:nil)) else { return event }
+                if event.type == .leftMouseDragged || (event.type == .leftMouseDown && event.clickCount > 1) || (event.type == .scrollWheel && event.scrollingDeltaY > 0) {
+                    self.detach?()
+                }
+                return event
+            }
+        }
+    }
+    func makeNSView(context: Context) -> Viewport { Viewport() }
+    func updateNSView(_ view: Viewport,context: Context) { view.detach = detach }
+}
+
 struct Conversation: View {
     @Bindable var desk: Desk
     let windowHeight: CGFloat
     @FocusState private var focused: Bool
-    @AppStorage("readingSize") private var readingSize = "Default"
     @AppStorage("showSuggestions") private var showSuggestions = true
     var book: Notebook { desk.book }
-    var empty: Bool { book.turns.isEmpty && desk.visiblePending.isEmpty }
+    var empty: Bool { book.turns.isEmpty && desk.visiblePending.isEmpty && desk.interrupted.isEmpty }
     var body: some View {
         VStack(spacing:0) {
             if empty { welcome }
-            else { chatLog }
-            if !empty || (desk.error == nil && desk.savingError == nil) { progress }
+            else { ChatLog(desk:desk) }
             composer.background(Color.clear.trigger(.composerAdd)).chatColumn().padding(.top,12).padding(.bottom,18)
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity)
         .onChange(of:desk.fly == nil) { _,closed in if !closed { desk.jump = nil } }
-        .onChange(of:desk.focusRequest,initial:true) { _,request in
-            if request > 0 && desk.fly == nil && desk.panel == nil { focused = true }
+        .task(id:desk.focusRequest) {
+            guard desk.focusRequest > 0 else { return }
+            await Task.yield()
+            if !Task.isCancelled && desk.fly == nil && desk.panel == nil { focused = true }
         }
     }
 
@@ -59,7 +86,7 @@ struct Conversation: View {
                         Action("Files","paperclip",.quiet) { desk.chooseFiles() }
                         Action("Link","globe",.quiet) { desk.showLinkEntry() }
                         Action("Paste","doc.on.clipboard",.quiet) { desk.show(.paste) }
-                    }.disabled(desk.busy)
+                    }.disabled(desk.importing)
                 } else if book.selected.isEmpty {
                     Action("Select all sources","checkmark.circle") { desk.select(nil) }
                 }
@@ -70,54 +97,14 @@ struct Conversation: View {
 
     private var scopeLabel: String {
         let n = book.selected.count
+        if desk.importing && desk.imports?.notebook == book.id { return "Using \(n) ready" }
         if n != book.sources.count { return "\(n) of \(book.sources.count) sources" }
         return n == 1 ? "1 source" : "\(n) sources"
     }
 
-    @ViewBuilder var progress: some View {
-        if desk.busy && !(desk.activeFormat != nil && desk.panel?.id == desk.activeFormat?.rawValue) {
-            HStack {
-                ProgressView().controlSize(.small).tint(Color.muted)
-                Text(desk.showingJob ? desk.activity : "Working in another chat…").lineLimit(1).foregroundStyle(Color.muted)
-                Spacer()
-                Text("⌘. to stop").muted().fixedSize()
-            }.padding(.horizontal,ChatLayout.textInset).chatColumn().padding(.vertical,10)
-        }
-    }
-    var chatLog: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment:.leading,spacing:23) {
-                    ForEach(book.turns) { turn in
-                        bubble(turn.question).id(turn.id)
-                        Answer(desk:desk,turn:turn)
-                    }
-                    if !desk.visiblePending.isEmpty {
-                        bubble(desk.visiblePending)
-                        if !desk.visibleStreaming.isEmpty { Text(desk.visibleStreaming).font(.reading(readingSize)).lineSpacing(5).textSelection(.enabled) }
-                    }
-                    Color.clear.frame(height:1).id("end")
-                }.padding(.top,22).padding(.horizontal,ChatLayout.textInset).chatColumn().frame(maxWidth:.infinity)
-            }
-            .onChange(of:desk.jump,initial:true) { _,id in
-                if let id { proxy.scrollTo(id,anchor:.top) }
-                else if desk.jump == nil && !book.turns.isEmpty && desk.visiblePending.isEmpty { proxy.scrollTo("end",anchor:.bottom) }
-            }
-            .onChange(of:desk.visibleStreaming) { _,_ in proxy.scrollTo("end",anchor:.bottom) }
-            .onChange(of:book.turns.last?.id) { _,_ in proxy.scrollTo("end",anchor:.bottom) }
-            .onChange(of:desk.visiblePending) { _,_ in proxy.scrollTo("end",anchor:.bottom) }
-        }
-    }
-    func bubble(_ text: String) -> some View {
-        HStack {
-            Spacer(minLength:45)
-            Text(text).font(.reading(readingSize)).lineSpacing(4).textSelection(.enabled).padding(.horizontal,16).padding(.vertical,11)
-                .background(Color.wash,in:.rect(cornerRadius:18))
-        }
-    }
     var composer: some View {
         VStack(spacing:20 + min(9,max(0,(windowHeight - 700) / 22))) {
-            TextField("Ask about your sources",text:$desk.question,prompt:Text(""),axis:.vertical)
+            TextField("Ask about your sources",text:$desk.composerText,prompt:Text(""),axis:.vertical)
                 .accessibilityLabel("Ask about your sources").font(.workspace(15.5)).lineLimit(1...6).textFieldStyle(.plain).focused($focused)
                 .overlay(alignment:.topLeading) {
                     if desk.question.isEmpty {
@@ -129,7 +116,7 @@ struct Conversation: View {
                 .onSubmit { send() }
                 .onKeyPress(.upArrow) {
                     guard desk.question.isEmpty,let last = book.turns.last else { return .ignored }
-                    desk.question = last.question; return .handled
+                    desk.composerText = last.question; return .handled
                 }
                 .onKeyPress(.return,phases:.down) { press in
                     if press.modifiers.contains(.shift) { return .ignored }
@@ -138,7 +125,7 @@ struct Conversation: View {
             HStack(spacing:6) {
                 Button { desk.openFly(.composerAdd) } label: {
                     Image(systemName:"plus").font(.system(size:16)).frame(width:30,height:30)
-                }.buttonStyle(HoverStyle(corner:15)).disabled(desk.busy)
+                }.buttonStyle(HoverStyle(corner:15)).disabled(desk.importing)
                     .help("Add sources  ⌘I").accessibilityLabel("Add sources")
                 if !book.sources.isEmpty {
                     Button { desk.toggleDrawer(.sources) } label: {
@@ -164,12 +151,17 @@ struct Conversation: View {
                 } else {
                     Button(desk.engine.checking ? "Connecting…" : desk.engine.transfer != nil ? "View progress" : "Set up model") { desk.settings(.models) }.buttonStyle(HoverStyle()).foregroundStyle(Color.muted).disabled(desk.engine.checking)
                 }
-                Button { if desk.busy { desk.job?.cancel() } else { send() } } label: {
-                    Image(systemName:desk.busy ? "stop.fill":"arrow.up").font(.system(size:desk.busy ? 11:16,weight:.semibold))
+                let stopID = desk.canStopAnswer ? desk.requestID : nil
+                Button {
+                    if let stopID {
+                        if desk.requestID == stopID && desk.canStopAnswer { desk.job?.cancel() }
+                    } else { send() }
+                } label: {
+                    Image(systemName:desk.canStopAnswer ? "stop.fill":"arrow.up").font(.system(size:desk.canStopAnswer ? 11:16,weight:.semibold))
                         .foregroundStyle(Color.paper).frame(width:31,height:31)
-                        .background(canSend || desk.busy ? Color.ink:Color.idleSend,in:Circle())
-                }.buttonStyle(SendStyle()).disabled((!desk.busy && !canSend) || desk.fly != nil)
-                    .accessibilityLabel(desk.busy ? "Stop":"Send question").padding(.leading,5)
+                        .background((canSend && !desk.busy) || desk.canStopAnswer ? Color.ink:Color.idleSend,in:Circle())
+                }.buttonStyle(SendStyle()).disabled((!desk.canStopAnswer && (desk.busy || !canSend)) || desk.fly != nil)
+                    .accessibilityLabel(desk.canStopAnswer ? "Stop answer":"Send question").padding(.leading,5)
             }.font(.workspace(14.5)).tracking(0.15)
         }.padding(10).background {
             RoundedRectangle(cornerRadius:23).fill(Color.composer)
@@ -180,6 +172,131 @@ struct Conversation: View {
     }
     var canSend: Bool { !desk.question.trimmed.isEmpty && !book.selected.isEmpty }
     func send() { if !desk.busy && desk.fly == nil && canSend { desk.generate(focus:desk.question) } }
+}
+
+/// Share the notebook's array buffers and keep live text out of the list's
+/// dependencies. Only the active Answer needs to observe incoming tokens.
+struct ChatTranscript: RandomAccessCollection {
+    // A request moves from pending to completed or interrupted in the same
+    // collection. Sibling lazy lists can reuse a stale row when its ID moves.
+    enum Row: Identifiable {
+        case answer(Turn,streaming:Bool)
+        case interrupted(InterruptedRequest)
+        var id: UUID {
+            switch self {
+            case .answer(let turn,_): turn.id
+            case .interrupted(let request): request.id
+            }
+        }
+    }
+
+    private let turns: [Turn]
+    private let pending: Turn?
+    private let interrupted: [InterruptedRequest]
+
+    @MainActor init(desk: Desk) {
+        turns = desk.book.turns
+        interrupted = desk.interrupted
+        let question = desk.visiblePending
+        if let id = desk.requestID, !question.isEmpty {
+            pending = Turn(id:id,question:question,answer:"",model:desk.engine.model,evidence:[])
+        } else {
+            pending = nil
+        }
+    }
+
+    var startIndex: Int { 0 }
+    var endIndex: Int { turns.count + (pending == nil ? 0 : 1) + interrupted.count }
+    subscript(index: Int) -> Row {
+        if index < turns.count { return .answer(turns[index],streaming:false) }
+        if index == turns.count, let pending { return .answer(pending,streaming:true) }
+        return .interrupted(interrupted[index - turns.count - (pending == nil ? 0 : 1)])
+    }
+}
+
+private struct ChatLog: View {
+    let desk: Desk
+    var book: Notebook { desk.book }
+    @AppStorage("readingSize") private var readingSize = "Default"
+    @State private var following = true
+    @State private var browsing = false
+    @State private var nearBottom = true
+    @State private var position = ScrollPosition()
+    @State private var lastY: CGFloat = 0
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment:.leading,spacing:23) {
+                    ForEach(ChatTranscript(desk:desk)) { row in
+                        VStack(alignment:.leading,spacing:23) {
+                            switch row {
+                            case .answer(let turn,let streaming):
+                                bubble(turn.question)
+                                Answer(desk:desk,turn:turn,streaming:streaming)
+                            case .interrupted(let item):
+                                InterruptedAnswer(desk:desk,item:item)
+                            }
+                        }.id(row.id)
+                    }
+                    Color.clear.frame(height:1).id("end")
+                }.padding(.top,22).padding(.horizontal,ChatLayout.textInset).chatColumn().frame(maxWidth:.infinity)
+            }
+            .clipped()
+            .scrollPosition($position)
+            .onScrollGeometryChange(for:CGFloat.self) { $0.visibleRect.minY } action: { _,y in
+                lastY = max(0,y)
+                if !following && browsing { desk.chatOffsets[desk.currentRow] = lastY }
+            }
+            .onChange(of:following) { _,value in
+                if value { desk.chatOffsets[desk.currentRow] = nil }
+                else if desk.chatOffsets[desk.currentRow] == nil { desk.chatOffsets[desk.currentRow] = lastY }
+            }
+            .onKeyPress(keys:[.pageUp,.home,.upArrow]) { _ in following = false; return .ignored }
+            .background {
+                if !desk.visiblePending.isEmpty {
+                    ReadingIntent { if following { following = false } }
+                }
+            }
+            .onScrollPhaseChange { _,phase in
+                if phase == .idle && browsing { following = nearBottom }
+                browsing = phase == .interacting || phase == .tracking || phase == .decelerating
+            }
+            .onScrollGeometryChange(for:Bool.self) { geometry in
+                geometry.contentSize.height - geometry.visibleRect.maxY < 32
+            } action: { _,nearEnd in
+                nearBottom = nearEnd
+                if browsing { following = nearEnd }
+            }
+            .overlay(alignment:.bottom) {
+                if !following {
+                    Action("Jump to latest","arrow.down") {
+                        following = true
+                        proxy.scrollTo("end",anchor:.bottom)
+                    }.background(Color.paper,in:Capsule()).padding(.bottom,8)
+                }
+            }
+            .onChange(of:desk.jump,initial:true) { _,id in
+                if let id { following = false; proxy.scrollTo(id,anchor:.top) }
+                else if let y = desk.chatOffsets[desk.currentRow] { following = false; position.scrollTo(y:y) }
+                else if following { proxy.scrollTo("end",anchor:.bottom) }
+            }
+            // Packets that fit on the existing line require no scroll work.
+            .onScrollGeometryChange(for:CGFloat.self) { $0.contentSize.height } action: { old,height in
+                if following && !browsing && height > old && !desk.visiblePending.isEmpty {
+                    proxy.scrollTo("end",anchor:.bottom)
+                }
+            }
+            .onChange(of:book.turns.last?.id) { _,_ in if following && !browsing { proxy.scrollTo("end",anchor:.bottom) } }
+            .onChange(of:desk.visiblePending) { _,_ in if following && !browsing { proxy.scrollTo("end",anchor:.bottom) } }
+        }
+    }
+    func bubble(_ text: String) -> some View {
+        HStack {
+            Spacer(minLength:45)
+            Text(text).font(.reading(readingSize)).lineSpacing(4).textSelection(.enabled).padding(.horizontal,16).padding(.vertical,11)
+                .background(Color.wash,in:.rect(cornerRadius:18))
+        }
+    }
 }
 
 private struct SendStyle: ButtonStyle {
@@ -220,9 +337,9 @@ struct WhichbitMark: Shape {
 
 extension References {
     static func format(_ body: String,count: Int,selected: Int? = nil) -> AttributedString {
-        let text = body.replacing(/\[(\d+)\]/) { match in
+        let text = count == 0 || !body.contains("[") ? body : body.replacing(/\[(\d+)\]/) { match in
             guard let n = Int(match.1), n > 0, n <= count else { return String(match.0) }
-            return "[\u{2009}\(n)\u{2009}](folio://ref/\(n))"
+            return "[\u{202F}\(n)\u{202F}](folio://ref/\(n))"
         }
         var result = (try? AttributedString(markdown:text,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace))) ?? AttributedString(body)
         for run in result.runs where run.link?.scheme == "folio" {
@@ -235,33 +352,60 @@ extension References {
     }
 }
 
+/// Keep the unfinished Markdown tail literal. Completed paragraphs never
+/// change their identity as more tokens arrive. Links stay inert until commit.
+private struct AnswerParagraph: View, Equatable {
+    let content: String
+    let literal: Bool
+    let count: Int
+    let selected: Int?
+    var body: some View {
+        Text(literal ? AttributedString(content) : References.format(content,count:count,selected:selected))
+    }
+}
+
 struct Answer: View {
     let desk: Desk
     let turn: Turn
+    var streaming = false
     @AppStorage("readingSize") private var readingSize = "Default"
     var body: some View {
         VStack(alignment:.leading,spacing:11) {
-            HStack(spacing:6) { Image(systemName:"cpu"); Text(ModelChoice.title(for:turn.model)) }.font(.captionUI).foregroundStyle(Color.muted)
-            Text(References.format(turn.answer,count:turn.evidence.count,selected:desk.activeCitation(for:turn.id))).tint(Color.emphasis).font(.reading(readingSize)).lineSpacing(5).textSelection(.enabled)
+            // Only this answer observes the live buffer. The transcript,
+            // composer and previously committed answers keep their inputs.
+            let live = streaming ? desk.visibleStreaming : nil
+            let blocks = live?.paragraphs ?? turn.answer.components(separatedBy:"\n\n")
+            let selected = desk.activeCitation(for:turn.id)
+            VStack(alignment:.leading,spacing:16) {
+                ForEach(blocks.indices,id:\.self) { i in
+                    let referenced = blocks[i].contains("[")
+                    AnswerParagraph(content:blocks[i],literal:streaming && i == blocks.count-1,
+                                    count:referenced ? turn.evidence.count : 0,
+                                    selected:referenced ? selected : nil).equatable()
+                }
+            }.tint(Color.emphasis).font(.reading(readingSize)).lineSpacing(5).textSelection(.enabled)
+                .onChange(of:live?.text.isEmpty ?? true,initial:true) { _,empty in
+                    if streaming && !empty { Performance.event("Stream visible") }
+                }
                 .environment(\.openURL,OpenURLAction { url in
-                    guard url.scheme == "folio", let n = Int(url.lastPathComponent), n > 0, n <= turn.evidence.count else { return .discarded }
+                    guard !streaming, url.scheme == "folio", let n = Int(url.lastPathComponent), n > 0, n <= turn.evidence.count else { return .discarded }
                     desk.show(.passages(turn.evidence,n,turn.id)); return .handled
                 })
-            if turn.cited.isEmpty { Text("No valid citations. Verify this answer against the retrieved passages.").font(.caption).foregroundStyle(.orange) }
-            HStack {
-                if !turn.evidence.isEmpty {
-                Button { desk.show(.passages(turn.evidence,turn.cited.first ?? 1,turn.id)) } label: {
-                    Label("Passages (\(turn.evidence.count))",systemImage:"text.quote")
-                        .padding(.horizontal,6).frame(height:28)
-                }.buttonStyle(HoverStyle()).font(.small)
-                }
-                Spacer()
-                Button { desk.show(.note(turn)) } label: {
-                    Label("Save to notes",systemImage:"bookmark").padding(.horizontal,6).frame(height:28)
-                }.buttonStyle(HoverStyle()).font(.small).help("Save to notes")
-                CopyButton(desk:desk,title:"Copy with sources") { References.markdown(turn.answer,turn.evidence) }
-                IconButton("arrow.clockwise","Ask again") { desk.generate(focus:turn.question) }.disabled(desk.busy)
-            }.foregroundStyle(Color.muted)
+            if !streaming {
+                let (citations,coverage) = turn.citationSummary
+                if let coverage { Text(coverage).muted() }
+                if citations.isEmpty { Text("No valid citations. Verify this answer against the retrieved passages.").font(.caption).foregroundStyle(.orange) }
+                HStack(spacing:4) {
+                    if !turn.evidence.isEmpty {
+                        IconButton("text.quote","Passages (\(turn.evidence.count))",tint:selected == nil ? .muted : .ink) {
+                            desk.show(.passages(turn.evidence,citations.first ?? 1,turn.id))
+                        }
+                    }
+                    IconButton("bookmark","Save to notes…") { desk.show(.note(turn)) }
+                    CopyButton(desk:desk,title:"Copy with sources") { References.markdown(turn.answer,turn.evidence) }
+                    IconButton("arrow.clockwise","Ask again") { desk.generate(focus:turn.question) }.disabled(desk.busy)
+                }.padding(.leading,-6)
+            }
         }
     }
 }

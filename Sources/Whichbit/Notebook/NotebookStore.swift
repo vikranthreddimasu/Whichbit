@@ -153,6 +153,8 @@ final class NotebookStore: Sendable {
     private func write(_ id: UUID) {
         guard let item = state.withLock({ $0.pending[id] }) else { return }
         do {
+            let interval = Performance.begin("Persist notebook")
+            defer { Performance.end("Persist notebook",interval) }
             try library.save(item.book)
             state.withLock {
                 $0.writes += 1
@@ -170,10 +172,26 @@ final class NotebookStore: Sendable {
         }
     }
 
+    /// Drain one notebook after a burst without blocking the UI or other callers.
+    func drain(_ id: UUID) async -> Bool {
+        await withCheckedContinuation { continuation in
+            writer.async { [self] in
+                write(id)
+                continuation.resume(returning:failures[id] == nil)
+            }
+        }
+    }
+
     func flush() {
         writer.sync {
             for id in state.withLock({ Array($0.pending.keys) }) { write(id) }
         }
+    }
+
+    /// Called only after the user explicitly abandons a failed quit-time save.
+    /// Delayed debounce callbacks must not try that revision again.
+    func discardPendingOnExit() {
+        writer.sync { state.withLock { $0.pending.removeAll() } }
     }
 
     func restore(_ url: URL) throws -> Notebook {
@@ -183,7 +201,13 @@ final class NotebookStore: Sendable {
     }
 
     func backup(_ book: Notebook) throws -> Data {
-        try JSONEncoder().encode(book)
+        var copy = book
+        copy.chatDraft = nil
+        if var history = copy.history {
+            for index in history.indices { history[index].draft = nil }
+            copy.history = history
+        }
+        return try JSONEncoder().encode(copy)
     }
 
     func trash(_ id: UUID) throws {

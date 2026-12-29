@@ -139,7 +139,8 @@ private func fixture(_ count: Int) -> Notebook {
     #expect(saved.chatDraft == nil && saved.history?.first?.draft == "Another draft")
     var deleted = saved
     deleted.activeChatID = UUID()
-    #expect(throws:Problem.self) { try next.apply("Stale",evidence:[],to:&deleted,recovery:nil) }
+    let stale = try await next.prepareResult("Stale",evidence:[])
+    #expect(throws:Problem.self) { try next.apply(stale,to:&deleted,recovery:nil) }
 }
 
 @Test @MainActor func cancelledPromptAndStudio() async throws {

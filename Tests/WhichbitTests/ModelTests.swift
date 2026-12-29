@@ -5,6 +5,8 @@ import Testing
 @Test func modelCatalog() {
     #expect(ModelChoice.parse("  ollama pull Qwen3:4b ") == "qwen3:4b")
     #expect(ModelChoice.parse("ollama run llama3.2") == "llama3.2:latest")
+    #expect(ModelChoice.title(for:"inkling-2-mini:latest") == "Inkling 2 Mini")
+    #expect(ModelChoice.title(for:"inkling-2-mini:custom") == "inkling-2-mini:custom")
     #expect(ModelChoice.parse("user/model:tag") == "user/model:tag")
     for tag in ["", "qwen3:cloud", "text-embed", "ollama pull foo; echo other", "https://example.org", "foo:"] {
         #expect(ModelChoice.parse(tag) == nil)

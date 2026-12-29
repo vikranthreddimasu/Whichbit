@@ -13,7 +13,9 @@ import Testing
     defer { desk.flush() }
     let sample = Notebook.sample
     let refs = sample.outputs[0].evidence
-    let turn = Turn(question:"How does fog reach the forest floor?",answer:"Water condenses on redwood needles and falls in droplets. During one rainless week, the gauges collected **12 mm** beneath the canopy [2].",model:"gemma4:12b",evidence:refs)
+    let website = ProcessInfo.processInfo.environment["WHICHBIT_WEBSITE"] == "1"
+    let model = website ? "inkling-2-mini:latest" : "gemma4:12b"
+    let turn = Turn(question:"How does fog reach the forest floor?",answer:"Water condenses on redwood needles and falls in droplets. During one rainless week, the gauges collected **12 mm** beneath the canopy [2].",model:model,evidence:refs)
     let quiz = Output(title:"Life at Elk Ridge",format:.quiz,model:"gemma4:12b",items:[Item(heading:"What is fog drip?",detail:"Condensed fog falling from leaves",citation:2,distractors:["Groundwater rising through roots","Rainfall in a clearing","Snow melting into streams"])],evidence:refs)
     let app = NSApplication.shared
     let originalAppearance = app.appearance
@@ -47,9 +49,9 @@ import Testing
         desk.panel = nil
         desk.drawer = nil
         desk.engine.online = true
-        desk.engine.models = [LocalModel(name:"gemma4:12b",size:8021618699)]
-        desk.engine.model = "gemma4:12b"
-        if ProcessInfo.processInfo.environment["WHICHBIT_WEBSITE"] == "1" {
+        desk.engine.models = [LocalModel(name:model,size:website ? 19_019_130_321 : 8_021_618_699)]
+        desk.engine.model = model
+        if website {
             // A fictional field study, rendered by the production workspace at desktop size.
             desk.settingUp = false
             desk.isFullScreen = true
@@ -57,7 +59,7 @@ import Testing
             desk.others = ["Coastal restoration", "Field methods", "Watershed survey", "Wildlife corridors"].map { Notebook(title:$0) }.map(NotebookSummary.init)
             desk.book.chatName = "Fog and soil moisture"
             func exchange(_ question:String,_ answer:String) -> Turn {
-                Turn(question:question,answer:answer,model:"gemma4:12b",evidence:refs)
+                Turn(question:question,answer:answer,model:model,evidence:refs)
             }
             desk.book.history = [
                 ConversationLog(turns:[exchange("What happens in spring?", "Volunteers will count surviving sprouts and repeat the survey [5].")],name:"Spring survey plan",pinned:true),
@@ -72,7 +74,7 @@ import Testing
                 exchange("What should we measure next?", "Compare the sheltered grove with the **exposed ridge**. The team already plans to add a second set of gauges there [5].\n\nRepeat the measurements across seasons. A single week in July can’t tell us how much water the forest receives in a year [2].")
             ]
             func desktop(_ name:String) async throws {
-                try await capture(name,width:1920,height:1080)
+                try await capture(name,width:1512,height:982)
             }
             try await desktop("chats")
             desk.drawer = .sources
@@ -218,8 +220,16 @@ import Testing
         try await capture("conversation",width:1440,height:900)
         desk.pending = "Does this hold for all seasons?"
         desk.activity = "Reading sources…"
+        desk.destination = desk.currentRow
+        desk.requestID = UUID()
         desk.job = Task {}
         try await capture("waiting")
+        desk.streaming.append(String(repeating:"**Observations**\n\nWater collects on needles [1].\n\n",count:12))
+        desk.activity = "Writing answer · 4 of 5 sources"
+        try await capture("streaming",width:965,height:620)
+        desk.streaming = StreamedAnswer()
+        desk.destination = nil
+        desk.requestID = nil
         desk.job = nil; desk.activity = ""; desk.pending = ""
         desk.show(.source(sample.sources[1].id),query:"millimeters")
         try await capture("reader",width:1270)
@@ -271,4 +281,160 @@ import Testing
         try await capture("error")
         desk.error = nil
     }
+}
+
+@MainActor private final class DisplaySampler: NSObject {
+    var gaps = [Double]()
+    var previous: CFTimeInterval?
+    @objc func tick(_ link: CADisplayLink) {
+        let now = CACurrentMediaTime()
+        if let previous { gaps.append(1000 * (now - previous)) }
+        previous = now
+    }
+}
+
+/// Time the full offscreen layout and bitmap pass, independently of model latency.
+/// This does not measure the window server or physical display presentation.
+@Test(.enabled(if:ProcessInfo.processInfo.environment["WHICHBIT_REPLAY"] == "1"))
+@MainActor func replayConversation() async throws {
+    let workspace = TestWorkspace()
+    defer { workspace.close() }
+    let desk = workspace.desk
+    let id = UUID()
+    desk.book.turns = (0..<500).map { Turn(question:"Query \($0)",answer:"A finding [1].",model:"fixture",evidence:[]) }
+    desk.pending = "Explain the findings."
+    desk.destination = desk.currentRow
+    desk.requestID = id
+    desk.startedAt = Date()
+    desk.job = Task {}
+    desk.activity = "Writing answer"
+    let bounds = NSRect(x:0,y:0,width:965,height:620)
+    _ = NSApplication.shared
+    let window = NSWindow(contentRect:bounds,styleMask:[.borderless],backing:.buffered,defer:false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let host = NSHostingView(rootView:Root(desk:desk).frame(width:965,height:620))
+    window.contentView = host
+    host.frame = bounds
+    host.layoutSubtreeIfNeeded()
+    let visible = ProcessInfo.processInfo.environment["WHICHBIT_DISPLAY"] == "1"
+    let sampler = DisplaySampler()
+    let link = host.displayLink(target:sampler,selector:#selector(DisplaySampler.tick(_:)))
+    defer { link.invalidate() }
+    if visible {
+        window.center()
+        window.orderFrontRegardless()
+        link.add(to:.main,forMode:.common)
+        try await Task.sleep(for:.milliseconds(500))
+        sampler.gaps.removeAll()
+    }
+    let image = try #require(host.bitmapImageRepForCachingDisplay(in:bounds))
+    let packets = ["**Field", " observations** 🌲\n\n", "Measurements were recorded [1]. ", "A [partial", " link](https://example.com).\n\n", "`sample` · 現地調査\n\n"]
+    let start = ContinuousClock.now
+    var times = [Duration]()
+    for i in 0..<180 {
+        try await Task.sleep(until:start.advanced(by:.milliseconds(167*i)),clock:.continuous)
+        let tick = ContinuousClock.now
+        desk.streaming.append(packets[i % packets.count])
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
+        if !visible { host.cacheDisplay(in:bounds,to:image) }
+        times.append(tick.duration(to:.now))
+    }
+    let final = desk.streaming.text + "Last sentence."
+    desk.book.turns.append(Turn(id:id,question:desk.pending,answer:final,model:"fixture",evidence:[]))
+    desk.streaming = StreamedAnswer()
+    desk.pending = ""
+    desk.requestID = nil
+    desk.destination = nil
+    desk.job = nil
+    await Task.yield()
+    host.layoutSubtreeIfNeeded()
+    if visible {
+        try await Task.sleep(for:.milliseconds(250))
+        let gaps = sampler.gaps.sorted()
+        try #require(!gaps.isEmpty)
+        print("DISPLAY callbacks",gaps.count,"p95 ms",gaps[gaps.count*95/100],"max ms",gaps.last!,"over 100ms",gaps.filter { $0 > 100 }.count)
+    } else { host.cacheDisplay(in:bounds,to:image) }
+    #expect(desk.book.turns.last?.answer == final)
+    print(visible ? "REPLAY visible layout p95" : "REPLAY offscreen p95",times.sorted()[170],"maximum",times.max()!,"over 100ms",times.filter { $0 > .milliseconds(100) }.count)
+}
+
+/// Run separately from bitmap snapshots so rasterization doesn't dominate.
+@Test(.enabled(if:ProcessInfo.processInfo.environment["WHICHBIT_INTERACTIONS"] == "1" &&
+                  ProcessInfo.processInfo.environment["WHICHBIT_DISPLAY"] == "1"))
+@MainActor func visibleInteractionProfile() async throws {
+    _ = NSApplication.shared
+    let workspace = TestWorkspace()
+    let desk = workspace.desk
+    defer { workspace.close() }
+    let live = ProcessInfo.processInfo.environment["WHICHBIT_PROFILE_MODEL"]
+    if let live {
+        desk.engine.api.port = 11486
+        desk.engine.model = live
+        await desk.engine.refresh()
+        try #require(desk.engine.ready)
+    }
+    let bounds = NSRect(x:0,y:0,width:965,height:672)
+    let window = NSWindow(contentRect:bounds,styleMask:[.borderless],backing:.buffered,defer:false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let host = NSHostingView(rootView:Root(desk:desk).frame(width:bounds.width,height:bounds.height))
+    window.contentView = host
+    host.frame = bounds
+    let sampler = DisplaySampler()
+    let link = host.displayLink(target:sampler,selector:#selector(DisplaySampler.tick(_:)))
+    defer { link.invalidate() }
+    window.center()
+    window.orderFrontRegardless()
+    link.add(to:.main,forMode:.common)
+    try await Task.sleep(for:.milliseconds(500))
+    func report(_ name: String) throws {
+        let gaps = sampler.gaps.sorted()
+        try #require(!gaps.isEmpty)
+        print("PROFILE",name,gaps.count,"p95",gaps[(gaps.count-1)*95/100],"max",gaps.last!,
+              "over50",gaps.filter { $0 >= 50 }.count,"over100",gaps.filter { $0 >= 100 }.count)
+        sampler.gaps.removeAll(keepingCapacity:true)
+    }
+    sampler.gaps.removeAll()
+    desk.toggleDrawer(.studio)
+    try await Task.sleep(for:.milliseconds(400))
+    let prompt = "Write 20 detailed numbered paragraphs about the field survey, fog and restoration. Cite the evidence for each paragraph."
+    let request = GenerationRequest(row:desk.currentRow,snapshot:desk.book,format:nil,prompt:prompt,
+                                    limit:6,model:live ?? "fixture",context:8192,style:ChatStyle(),api:desk.engine.api)
+    if live != nil {
+        desk.generate(focus:prompt)
+    } else {
+        desk.start(request,clearComposer:false) { _ in
+            for i in 1...160 {
+                try await Task.sleep(for:.milliseconds(80))
+                await MainActor.run {
+                    desk.streaming.append(i.isMultiple(of:8) ? "the canopy [1].\n\n" : "Fog gathered on the branches of ")
+                }
+            }
+            return await MainActor.run { desk.streaming.text }
+        }
+    }
+    await desk.job?.value
+    try #require(desk.book.turns.last?.question == prompt)
+    try await Task.sleep(for:.milliseconds(400))
+    try report("stream")
+    for _ in 0..<4 {
+        desk.toggleDrawer(.sources)
+        try await Task.sleep(for:.milliseconds(400))
+        desk.toggleDrawer(.sources)
+        try await Task.sleep(for:.milliseconds(400))
+        try report("drawer")
+        desk.settings()
+        try await Task.sleep(for:.milliseconds(400))
+        desk.back()
+        try await Task.sleep(for:.milliseconds(400))
+        try report("settings")
+        desk.fly = .search
+        try await Task.sleep(for:.milliseconds(400))
+        desk.back()
+        try await Task.sleep(for:.milliseconds(400))
+        try report("search")
+    }
+    #expect(desk.page == .notebook && desk.fly == nil && desk.book.turns.count == 1)
 }

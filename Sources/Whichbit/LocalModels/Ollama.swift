@@ -18,6 +18,24 @@ private final class LocalOnly: NSObject, URLSessionTaskDelegate {
     }
 }
 
+/// Each published snapshot owns a stable paragraph prefix. Revisit only
+/// the unfinished tail, including a separator split across two updates.
+struct StreamedAnswer: Sendable {
+    private(set) var text = ""
+    private(set) var paragraphs = [""]
+
+    mutating func append(_ fragment: String) {
+        guard !fragment.isEmpty else { return }
+        text += fragment
+        if fragment.utf8.contains(10) {
+            let tail = paragraphs.removeLast() + fragment
+            paragraphs.append(contentsOf:tail.components(separatedBy:"\n\n"))
+        } else {
+            paragraphs[paragraphs.count-1] += fragment
+        }
+    }
+}
+
 struct Ollama: Sendable {
     var port = 11434
     private static let session = URLSession(configuration: .ephemeral, delegate: LocalOnly(), delegateQueue: nil)
@@ -55,9 +73,10 @@ struct Ollama: Sendable {
     private func read(_ request: URLRequest, handle: (Packet) async throws -> Void) async throws {
         let (bytes, response) = try await Self.session.bytes(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let decoder = JSONDecoder()
         for try await line in bytes.lines {
             try Task.checkCancellation()
-            guard let packet = try? JSONDecoder().decode(Packet.self, from: Data(line.utf8)) else {
+            guard let packet = try? decoder.decode(Packet.self, from: Data(line.utf8)) else {
                 throw Problem("Ollama returned an unexpected reply (HTTP \(status)).")
             }
             if let error = packet.error { throw Problem(error) }
@@ -154,10 +173,10 @@ struct Ollama: Sendable {
 
     func generate(model: String, format: Format?, focus: String, evidence: [Evidence], history: [Turn], context: Int, limit: Int, style: ChatStyle = ChatStyle(), update: @Sendable (String) async -> Void) async throws -> String {
         let plan = try ContextPlan(format:format,focus:focus,evidence:evidence,history:history,context:context,limit:limit,style:style)
-        return try await generate(model:model,format:format,plan:plan,context:context,update:update)
+        return try await generate(model:model,format:format,plan:plan,context:context) { await update($0.text) }
     }
 
-    func generate(model: String, format: Format?, plan: ContextPlan, context: Int, usage: @Sendable (Int) async -> Void = { _ in }, update: @Sendable (String) async -> Void) async throws -> String {
+    @concurrent func generate(model: String, format: Format?, plan: ContextPlan, context: Int, usage: @Sendable (Int) async -> Void = { _ in }, update: @Sendable (StreamedAnswer) async -> Void) async throws -> String {
         guard Self.valid(model) else { throw Problem("Choose a local model.") }
         let options: [String:Any] = ["temperature":0.18,"num_ctx":context,"num_predict": ContextPlan.output(context)]
         var body: [String:Any] = ["model":model,"messages":plan.messages,"options":options,"stream":true]
@@ -165,23 +184,29 @@ struct Ollama: Sendable {
         if model.lowercased().hasPrefix("gemma4:") { body["think"] = false }
         if model.lowercased().contains("qwen3") { body["think"] = format == nil && !model.contains("instruct") }
         if let format { body["format"] = Self.schema(format, count: plan.evidence.count, limit: plan.candidates) }
-        var reply = ""
+        var reply = StreamedAnswer()
+        var buffer = ""
         var finished = false
         var last = Date.distantPast
         try await read(request("chat", body)) { packet in
-            reply += packet.message?.content ?? ""
+            buffer += packet.message?.content ?? ""
             if packet.done == true {
                 if let tokens = packet.prompt_eval_count { await usage(tokens) }
                 finished = true
                 if packet.done_reason == "length" {
-                    guard !reply.trimmed.isEmpty else { throw Problem("The model reached its token limit before answering. Try a shorter request, a larger context, or a non-reasoning model.") }
+                    guard !(reply.text + buffer).trimmed.isEmpty else { throw Problem("The model reached its token limit before answering. Try a shorter request, a larger context, or a non-reasoning model.") }
                     if format != nil { throw Problem("The model ran out of room. Choose fewer sections or increase the context size.") }
-                    reply += "\n\n[Response reached the token limit. Ask for a shorter answer.]"
+                    buffer += "\n\n[Response reached the token limit. Ask for a shorter answer.]"
                 }
             }
-            if Date().timeIntervalSince(last) > 0.08 { await update(reply); last = Date() }
+            if !buffer.isEmpty && (packet.done == true || Date().timeIntervalSince(last) > 0.08) {
+                reply.append(buffer)
+                buffer = ""
+                await update(reply)
+                last = Date()
+            }
         }
-        guard finished, !reply.trimmed.isEmpty, !reply.contains("</think>") else { throw Problem("Ollama stopped before finishing. Retry with a smaller model or a shorter request.") }
-        return reply.trimmed
+        guard finished, !reply.text.trimmed.isEmpty, !reply.text.contains("</think>") else { throw Problem("Ollama stopped before finishing. Retry with a smaller model or a shorter request.") }
+        return reply.text.trimmed
     }
 }

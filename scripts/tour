@@ -6,7 +6,7 @@ WHICHBIT_WEBSITE=1 WHICHBIT_SNAPSHOTS="$out" scripts/swift test --filter workspa
 for shot in chats sources citations studio briefing Flashcards setup; do
     for mode in light dark; do
         file="$out/$mode-$shot.png"
-        [[ $(sips -g pixelWidth -g pixelHeight "$file" | awk '/pixelWidth|pixelHeight/{print $2}' | xargs) == "3840 2160" ]] || { echo "Run on a Retina display"; exit 1; }
+        [[ $(sips -g pixelWidth -g pixelHeight "$file" | awk '/pixelWidth|pixelHeight/{print $2}' | xargs) == "3024 1964" ]] || { echo "Run on a Retina display"; exit 1; }
         prefix=""
         if [[ $mode == light ]]; then prefix=light-; fi
         cwebp -quiet -lossless -metadata none "$file" -o "website/public/$prefix$shot.webp"

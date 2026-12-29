@@ -47,7 +47,7 @@ import Observation
                 readingHistory.record(panel,chat:book.chatID,query:readerQuery,passage:outputPassage)
             }
         }
-        didSet { outputPassage = nil }
+        didSet { outputPassage = nil; if panel?.id != oldValue?.id { studioSelection = nil } }
     }
     var fly: Fly?
     var webAnchor: Fly?
@@ -58,7 +58,7 @@ import Observation
     var inspectorWidth: CGFloat?
     var large = false
     var readerQuery = ""
-    struct NotebookDraft {
+    struct NotebookDraft: Codable {
         var text = ""
         var title = ""
         var address = ""
@@ -68,8 +68,34 @@ import Observation
     var importTitle = ""
     var importText = ""
     var address = ""
-    var drafts: [String:String] = [:]
-    var noteTitles: [String:String] = [:]
+    let journal: RecoveryJournal
+    var drafts: [String:String] {
+        get { journal.state.editors }
+        set { journal.state.editors = newValue }
+    }
+    var noteTitles: [String:String] {
+        get { journal.state.titles }
+        set { journal.state.titles = newValue }
+    }
+    var completedTask: (row:ChatRowID, output:UUID?, title:String)?
+    var taskTitle = ""
+    var startedAt = Date()
+    @ObservationIgnored var lastProgress = Date()
+    @ObservationIgnored var chatOffsets = [ChatRowID:CGFloat]()
+    @ObservationIgnored var readerOffsets = [UUID:(query:String,y:CGFloat)]()
+    @ObservationIgnored var filters = [UUID:(String,String,Bool)]()
+    var setupReturn: (row:ChatRowID,format:Format?,source:UUID?,selection:Set<UUID>?)?
+    var lastPartialSave = Date.distantPast
+    var creationLimits = [String:Int]()
+    var studioSelection: Set<UUID>?
+    var studioSources: Set<UUID> {
+        Set(book.sources.filter { studioSelection?.contains($0.id) ?? $0.selected }.map(\.id))
+    }
+    var canStopAnswer: Bool { busy && destination == currentRow && activeFormat == nil }
+    func rememberPaste() {
+        journal.state.pastes[book.id] = importTitle.isEmpty && importText.isEmpty && address.isEmpty
+            ? nil : NotebookDraft(text:importText,title:importTitle,address:address)
+    }
     var activeFormat: Format?
     func show(_ item: Panel, query: String = "") {
         fly = nil
@@ -101,6 +127,10 @@ import Observation
     }
     func back() {
         if fly == .web, let webAnchor { fly = webAnchor }
+        else if fly == .search {
+            fly = nil
+            if page == .notebook && panel == nil { focusRequest += 1 }
+        }
         else if fly != nil { fly = nil }
         else if error != nil { error = nil; retry = nil }
         else if page == .settings && !settingsSearch.isEmpty { settingsSearch = "" }
@@ -140,9 +170,19 @@ import Observation
     var jump: UUID?
     var focusRequest = 0
     var question = ""
+    var composerText: String {
+        get { question }
+        set {
+            question = newValue
+            journal.state.composers[currentRow] = newValue
+        }
+    }
     var pending = ""
-    var streaming = ""
+    var streaming = StreamedAnswer()
     var activity = ""
+    var imports: ImportSession?
+    let pool = ExtractionPool()
+    var importKeys = [ExtractionPool.Key:UUID]()
     var job: Task<Void,Never>?
     var busy: Bool { job != nil }
     var isFullScreen = false
@@ -150,12 +190,15 @@ import Observation
     var expandedLists = Set<UUID>()
     var showSidebar = true
     var drawer: Drawer?
+    var sourceAnchors = [UUID:UUID]()
     var sourceFilter = ""
     var savedFilter = ""
     var includedOnly = false
     var studioNotes = false
     var retry: (() -> Void)?
     private var noticeTask: Task<Void,Never>?
+    let exports = DispatchQueue(label:"Whichbit.exports",qos:.userInitiated)
+    var restoring: Task<Void,Never>?
     let store: NotebookStore
     var savingError: String?
 
@@ -164,10 +207,16 @@ import Observation
         engine = Engine(preferences:preferences)
         explorer = ModelExplorer(preferences:preferences)
         store = NotebookStore(library)
+        journal = RecoveryJournal(folder:library.folder)
         do {
             let (first,ids,skipped) = try library.inventory(previous:preferences?.string(forKey:"notebook"))
             book = first ?? .sample
-            question = book.chatDraft ?? ""
+            question = journal.state.composers[currentRow] ?? book.chatDraft ?? ""
+            if let paste = journal.state.pastes[book.id] {
+                importText = paste.text
+                importTitle = paste.title
+                address = paste.address
+            }
             if !ids.isEmpty || FileManager.default.fileExists(atPath:library.folder.appending(path:".catalog-v1").path) {
                 catalogTask = Task { [weak self] in
                     let result = await Task.detached(priority:.utility) {
@@ -211,8 +260,8 @@ import Observation
     var promptTokens: Int?
     var firstTokenMilliseconds: Int?
     var requestID: UUID?
-    var visiblePending: String { showingJob ? pending : "" }
-    var visibleStreaming: String { showingJob ? streaming : "" }
+    var visiblePending: String { showingJob && (requestID == nil || book.turns.last?.id != requestID) ? pending : "" }
+    var visibleStreaming: StreamedAnswer { showingJob ? streaming : StreamedAnswer() }
     func queue(_ value: Notebook, debounce: Bool = false) {
         store.enqueue(value,debounce:debounce) { [weak self] in
             guard let self else { return }
@@ -246,6 +295,8 @@ import Observation
     }
     func flush() {
         if book.chatDraft != persistedDraft { save() }
+        if let requestID { recordPartial(requestID,reason:"Interrupted") }
+        journal.flush()
         store.flush()
         savingError = store.failures.values.first
     }
@@ -287,16 +338,18 @@ import Observation
         page = .notebook
         error = nil
         guard next.id != book.id else { return }
+        setupReturn = nil
         panel = nil
         readingHistory = ReadingHistory()
         readerQuery = ""
         large = false
         drawer = nil
-        sourceFilter = ""; savedFilter = ""; includedOnly = false
+        filters[book.id] = (sourceFilter,savedFilter,includedOnly)
+        (sourceFilter,savedFilter,includedOnly) = filters[next.id] ?? ("","",false)
         jump = nil
         if book.chatDraft != persistedDraft { save() }
         importDrafts[book.id] = NotebookDraft(text:importText,title:importTitle,address:address,question:question)
-        let saved = importDrafts[next.id] ?? NotebookDraft()
+        let saved = importDrafts[next.id] ?? journal.state.pastes[next.id] ?? NotebookDraft()
         importText = saved.text
         importTitle = saved.title
         address = saved.address
@@ -304,14 +357,14 @@ import Observation
         others.insert(NotebookSummary(book),at:0)
         book = next
         fingerprints.removeAll()
-        question = importDrafts[next.id]?.question ?? next.chatDraft ?? ""
+        question = journal.state.composers[currentRow] ?? importDrafts[next.id]?.question ?? next.chatDraft ?? ""
         retry = nil
         studioNotes = false
         preferences?.set(book.id.uuidString,forKey:"notebook")
         if new { save() }
     }
     func deleteBook() {
-        guard !busy, !navigationBlocked else { return }
+        guard !busy, !navigationBlocked, !importing || imports?.notebook != book.id else { return }
         flush()
         do {
             let next = try others.first.map { try store.load($0.id) }
@@ -322,6 +375,10 @@ import Observation
             switchTo(next ?? Notebook(title:"Untitled notebook"),new:next == nil)
             others.removeAll { $0.id == old }
             importDrafts[old] = nil
+            if imports?.notebook == old { imports = nil }
+            journal.forgetNotebook(old)
+            importKeys = importKeys.filter { $0.key.notebook != old }
+            if completedTask?.row.notebook == old { completedTask = nil }
         } catch { self.error = error.localizedDescription }
     }
     var fingerprints = [UUID:Int]()

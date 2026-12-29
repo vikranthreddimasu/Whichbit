@@ -13,28 +13,6 @@ extension Desk {
         book.example = false
         if persist { save() }
     }
-    func files(_ urls: [URL]) {
-        guard !busy, !urls.isEmpty else { return }
-        fly = nil
-        run("Reading files…") { [unowned self] in
-            var failures = [String]()
-            let width = ProcessInfo.processInfo.physicalMemory <= 8 * 1024 * 1024 * 1024 ? 1 : 2
-            for start in stride(from:0,to:urls.count,by:width) {
-                try Task.checkCancellation()
-                let end = min(start+width,urls.count)
-                activity = "Reading " + String(start+1) + " of " + String(urls.count) + " · " + urls[start].lastPathComponent
-                let batch = await Importer.batch(Array(urls[start..<end]))
-                for (offset,result) in batch.enumerated() {
-                    try Task.checkCancellation()
-                    do { try add(result.get()) }
-                    catch { failures.append(urls[start+offset].lastPathComponent + " — " + error.localizedDescription) }
-                }
-            }
-            try Task.checkCancellation()
-            if !failures.isEmpty { self.error = failures.joined(separator:"\n") }
-            else { message(urls.count == 1 ? "Source added" : "\(urls.count) sources added") }
-        }
-    }
     func chooseFiles() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = Importer.extensions.compactMap { UTType(filenameExtension:$0) }
@@ -46,27 +24,50 @@ extension Desk {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [UTType(filenameExtension:"folio") ?? .data]
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let copy = try store.restore(url)
-            switchTo(copy,new:true)
-        } catch { self.error = error.localizedDescription }
+        restoreCopy(url)
+    }
+
+    func restoreCopy(_ url: URL) {
+        let original = currentRow
+        restoring?.cancel()
+        restoring = Task {
+            do {
+                let copy = try await Task.detached(priority:.userInitiated) { [store] in
+                    try store.restore(url)
+                }.value
+                guard !Task.isCancelled else { return }
+                if original == currentRow && !navigationBlocked { switchTo(copy,new:true) }
+                else {
+                    others.insert(NotebookSummary(copy),at:0)
+                    queue(copy)
+                    message("Restored " + copy.title + " in Library")
+                }
+            } catch {
+                if !Task.isCancelled { self.error = url.lastPathComponent + " — " + error.localizedDescription }
+            }
+        }
     }
 
     func backup(failed: Bool = false) {
-        flush()
         let value: Notebook
         if failed, let id = store.failures.keys.first, let pending = try? store.load(id) { value = pending }
         else { value = book }
-        export(value.title,ext:"folio") { try store.backup(value) }
+        export(value.title,ext:"folio") { [store] in try store.backup(value) }
     }
-    func export(_ name: String, ext: String, data: () throws -> Data) {
-        flush()
+    func export(_ name: String, ext: String, data: @escaping @Sendable () throws -> Data) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = name.replacingOccurrences(of:"/",with:"-") + "." + ext
         panel.allowedContentTypes = [UTType(filenameExtension:ext) ?? .data]
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try data().write(to:url,options:.atomic); message("Exported " + url.lastPathComponent) }
-        catch { self.error = error.localizedDescription }
+        message("Exporting " + url.lastPathComponent + "…")
+        exports.async {
+            do {
+                try data().write(to:url,options:.atomic)
+                Task { @MainActor in self.message("Exported " + url.lastPathComponent) }
+            } catch {
+                Task { @MainActor in self.error = url.lastPathComponent + " — " + error.localizedDescription }
+            }
+        }
     }
     @discardableResult func copy(_ text: String, inline: Bool = false) -> Bool {
         NSPasteboard.general.clearContents()
