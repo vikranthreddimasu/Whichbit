@@ -18,19 +18,18 @@ struct NotebookSidebar: View {
     var body: some View {
         VStack(spacing:0) {
             HStack(spacing:4) {
-                if !desk.isFullScreen { Spacer(minLength:WindowMetrics.controlsInset - 12) }
                 IconButton("sidebar.left","Hide sidebar  ⌘1",tint:.faint) { desk.showSidebar = false }
-                if desk.isFullScreen { Spacer() }
+                Spacer(minLength:0)
                 IconButton("chevron.left","Back  ⌘[",tint:.faint) { desk.navigate(.back) }.disabled(!desk.canNavigate(.back))
                 IconButton("chevron.right","Forward  ⌘]",tint:.faint) { desk.navigate(.forward) }.disabled(!desk.canNavigate(.forward))
-            }.padding(.leading,2).frame(height:WindowMetrics.header).background(WindowDragGestureView())
+            }.padding(.leading,desk.isFullScreen ? 2 : WindowMetrics.controlsInset - 23).frame(height:WindowMetrics.header).background(WindowDragGestureView())
             HStack {
-                Text("Whichbit").font(.system(size:20,weight:.semibold)).tracking(-0.55)
+                Text("Whichbit").font(.system(size:20,weight:.semibold)).tracking(-0.25)
                 Spacer()
                 IconButton("books.vertical","Open library  ⌘O") { desk.openLibrary() }.disabled(desk.navigationBlocked)
             }.padding(.leading,8).padding(.trailing,4).frame(height:48).padding(.bottom,10)
-            SideRow(symbol:"square.and.pencil",name:"New chat",key:"⌘T") { desk.startChat() }.disabled(desk.navigationBlocked)
-            SideRow(symbol:"magnifyingglass",name:"Search",key:"⌘K") { desk.fly = .search }
+            SideRow(symbol:"square.and.pencil",name:"New chat") { desk.startChat() }.help("New chat  ⌘T").disabled(desk.navigationBlocked)
+            SideRow(symbol:"magnifyingglass",name:"Search") { desk.fly = .search }.help("Search  ⌘K")
             HStack {
                 Text("Notebooks").font(.workspace(14.5)).foregroundStyle(Color.faint)
                 Spacer()
@@ -60,7 +59,7 @@ struct NotebookSidebar: View {
             if case .failed = desk.engine.activity {
                 SideRow(symbol:"exclamationmark.circle",name:"Download failed") { desk.settings(.models) }
             }
-            SideRow(symbol:"gearshape",name:"Settings",key:"⌘,") { desk.settings() }.padding(.vertical,9)
+            SideRow(symbol:"gearshape",name:"Settings") { desk.settings() }.help("Settings  ⌘,").padding(.vertical,9)
         }.foregroundStyle(Color.navigation).padding(.horizontal,9)
     }
 
@@ -74,8 +73,8 @@ struct NotebookSidebar: View {
                 setExpanded(!open,book.id)
             } label: {
                 ZStack {
-                    Image(systemName:open ? "folder.fill" : "folder")
-                        .font(.system(size:14)).opacity(over ? 0:1)
+                    Image(systemName:"folder")
+                        .font(.system(size:14)).foregroundStyle(open ? Color.navigation : Color.muted).opacity(over ? 0:1)
                     Image(systemName:"chevron.right").font(.system(size:11,weight:.semibold))
                         .rotationEffect(.degrees(open ? 90:0)).opacity(over ? 1:0)
                 }.foregroundStyle(Color.muted).frame(width:28,height:28)
@@ -88,7 +87,7 @@ struct NotebookSidebar: View {
                 desk.openNotebook(book)
                 setExpanded(true,book.id)
             } label: {
-                Text(book.title).font(.system(size:15,weight:active ? .medium:.regular))
+                Text(book.title).font(.workspace(15)).foregroundStyle(active ? Color.ink : Color.navigation)
                     .lineLimit(1).truncationMode(.tail).padding(.leading,4)
                     .frame(maxWidth:.infinity,alignment:.leading).frame(height:32)
             }.buttonStyle(RowPressStyle()).disabled(desk.navigationBlocked).help(book.title)

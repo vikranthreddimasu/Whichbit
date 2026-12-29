@@ -14,7 +14,6 @@ struct WorkspaceLayout {
     let widthRange: ClosedRange<CGFloat>
 
     @MainActor init(width: CGFloat, desk: Desk) {
-        sidebar = min(318,max(242,(width * 0.21).rounded()))
         studio = min(352,max(300,(width * 0.247).rounded()))
         let sizing: (min: CGFloat, ideal: CGFloat, max: CGFloat)
         switch desk.panel {
@@ -31,6 +30,9 @@ struct WorkspaceLayout {
         }
         let automatic = min(sizing.max,max(sizing.min,(width * sizing.ideal).rounded()))
         let reserved = desk.panel != nil ? automatic : desk.drawer != nil ? studio : 0
+        // Give titles a quarter of the window, yielding space to the reader first.
+        let preferred = min(318, (width / 4).rounded())
+        sidebar = max(242, min(preferred, width - reserved - 458))
         fitsSidebar = width - sidebar - reserved >= 458
         let available = width - (fitsSidebar && desk.showSidebar ? sidebar : 0) - 448
         let lower: CGFloat = desk.panel == nil ? 284 : sizing.min - 16
@@ -186,10 +188,14 @@ struct Root: View {
         HStack(spacing:3) {
             ForEach([Drawer.sources,.studio],id:\.self) { target in
                 Button { desk.toggleDrawer(target) } label: {
-                    HStack(spacing:6) {
-                        Image(systemName:target == .sources ? "doc.on.doc":"square.grid.2x2")
-                        if labels { Text(target.rawValue) }
-                    }.font(.workspace(13.5)).foregroundStyle(desk.drawer == target ? Color.ink:Color.muted)
+                    Group {
+                        if labels {
+                            Text(target.rawValue).font(.workspace(14))
+                        } else {
+                            Image(systemName:target == .sources ? "doc.on.doc":"square.grid.2x2")
+                                .font(.system(size:14)).frame(width:17)
+                        }
+                    }.foregroundStyle(desk.drawer == target ? Color.ink:Color.muted)
                         .padding(.horizontal,9).frame(height:30)
                 }.selectedRow(desk.drawer == target).buttonStyle(HoverStyle())
                     .accessibilityAddTraits(desk.drawer == target ? .isSelected:[])

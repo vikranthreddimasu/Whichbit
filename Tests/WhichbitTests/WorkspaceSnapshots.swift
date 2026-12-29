@@ -13,6 +13,9 @@ import Testing
     defer { desk.flush() }
     let sample = Notebook.sample
     let refs = sample.outputs[0].evidence
+    let windowed = ProcessInfo.processInfo.environment["WHICHBIT_WINDOWED"] == "1"
+    let preferences = UserDefaults(suiteName:UUID().uuidString)!
+    preferences.register(defaults:["readingSize":"Large"])
     let website = ProcessInfo.processInfo.environment["WHICHBIT_WEBSITE"] == "1"
     let model = website ? "inkling-2-mini:latest" : "gemma4:12b"
     let turn = Turn(question:"How does fog reach the forest floor?",answer:"Water condenses on redwood needles and falls in droplets. During one rainless week, the gauges collected **12 mm** beneath the canopy [2].",model:model,evidence:refs)
@@ -29,7 +32,7 @@ import Testing
         window.appearance = app.appearance
         func capture(_ name: String,width: CGFloat = 1120,height: CGFloat = 700) async throws {
             let size = CGSize(width:width,height:height)
-            let host = NSHostingView(rootView:Root(desk:desk).environment(\.colorScheme,dark ? .dark:.light).frame(width:width,height:height))
+            let host = NSHostingView(rootView:Root(desk:desk).defaultAppStorage(windowed ? preferences : .standard).environment(\.colorScheme,dark ? .dark:.light).frame(width:width,height:height))
             window.setContentSize(size)
             window.contentView = host
             host.frame = NSRect(origin:.zero,size:size)
@@ -51,6 +54,24 @@ import Testing
         desk.engine.online = true
         desk.engine.models = [LocalModel(name:model,size:website ? 19_019_130_321 : 8_021_618_699)]
         desk.engine.model = model
+        if windowed {
+            desk.settingUp = false
+            desk.isFullScreen = false
+            desk.others = [NotebookSummary(Notebook(title:"Coastal restoration"))]
+            desk.book.chatName = "What can the survey tell us about fog and soil moisture?"
+            desk.book.turns = [turn, Turn(question:"How would we check whether the pattern holds across the forest?",answer:"""
+            Start with **paired gauges** at the exposed ridge and the sheltered grove. Keep one in a clearing and one beneath the canopy at each site [2, 5].
+
+            Record the time the forest floor dries each morning. The original field notes describe a difference of several hours, but only cover a few days [2].
+
+            Repeat the survey in spring and autumn. Compare those measurements with the July readings before drawing conclusions about the whole year [1, 2, 4].
+            """,model:model,evidence:refs)]
+            try await capture("reading",width:1256,height:795)
+            desk.drawer = .sources
+            try await capture("panel",width:1256,height:795)
+            try await capture("compact",width:965,height:620)
+            continue
+        }
         if website {
             // A fictional field study, rendered by the production workspace at desktop size.
             desk.settingUp = false
@@ -70,8 +91,8 @@ import Testing
             desk.book.turns = [
                 exchange("What did the team notice on foggy mornings?", "At Elk Ridge, the understory stayed damp until noon on foggy days. On two clear mornings, the top layer of litter was already dry by nine [2]."),
                 turn,
-                exchange("Could the difference be rainfall?", "The gauge in the clearing stayed dry that same week. That makes fog drip a plausible explanation for the water under the trees [2]."),
-                exchange("What should we measure next?", "Compare the sheltered grove with the **exposed ridge**. The team already plans to add a second set of gauges there [5].\n\nRepeat the measurements across seasons. A single week in July can’t tell us how much water the forest receives in a year [2].")
+                exchange("Could the difference be rainfall?", "The clearing stayed dry that week, which points to fog drip [2]."),
+                exchange("What should we measure next?", "Compare the sheltered grove with the **exposed ridge** [5].\n\nRepeat the measurements across seasons. A single week in July can’t tell us how much water the forest receives in a year [2].")
             ]
             func desktop(_ name:String) async throws {
                 try await capture(name,width:1512,height:982)

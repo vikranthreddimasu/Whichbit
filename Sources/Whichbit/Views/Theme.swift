@@ -17,7 +17,7 @@ extension Color {
     static let muted = pair(0x565b62,0xb4b4b4)
     static let faint = pair(0x666c74,0x969696)
     static let edge = pair(0xdfe1e5,0x303030)
-    static let citation = pair(0x355f81,0xa1c7e5)
+    static let citation = pair(0x466782,0x9eb4c6)
     static let question = pair(0xeff1f4,0x1e1e1e)
     static let wash = pair(0xedeff2,0x252525)
     static let soft = pair(0xf6f7f9,0x191919)
@@ -40,7 +40,7 @@ extension Font {
     // OpenType weight axis to keep labels a little lighter at desktop sizes.
     static func workspace(_ size: CGFloat) -> Font {
         let system = NSFont.systemFont(ofSize:size)
-        let descriptor = system.fontDescriptor.addingAttributes([.variation:[0x77676874:375]]) // wght
+        let descriptor = system.fontDescriptor.addingAttributes([.variation:[0x77676874:355]]) // wght
         return Font(NSFont(descriptor:descriptor,size:size) ?? system)
     }
     static let ui = Font.system(size:14)
@@ -328,8 +328,8 @@ private struct NavigationRowStyle: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduced
     func body(content: Content) -> some View {
         content.background {
-            RoundedRectangle(cornerRadius:8)
-                .fill(selected ? Color.activeRow : hovered && enabled ? Color.ink.opacity(0.055):.clear)
+            RoundedRectangle(cornerRadius:10)
+                .fill(selected ? Color.ink.opacity(0.10) : hovered && enabled ? Color.ink.opacity(0.055):.clear)
                 .animation(reduced ? nil:.easeOut(duration:0.10),value:hovered)
         }.contentShape(Rectangle())
     }

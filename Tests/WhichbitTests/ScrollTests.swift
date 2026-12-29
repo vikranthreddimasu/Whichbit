@@ -57,6 +57,7 @@ import Testing
     #expect(urls.last?.host == "example.org")
     #expect(String(formatted.characters).contains("\n\nFog"))
     #expect(String(formatted.characters).contains("[10]"))
+    #expect(String(formatted.characters).hasPrefix("Trees 🌲\u{00a0}[2,\u{00a0}5,\u{00a0}8]."))
 }
 
 @Test @MainActor func changedAnswerInvalidatesCache() {

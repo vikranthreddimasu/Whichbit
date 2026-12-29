@@ -121,6 +121,7 @@ import SwiftUI
     let fixture = TestWorkspace()
     defer { fixture.close() }
     let desk = fixture.desk
+    #expect(WorkspaceLayout(width:1256,desk:desk).sidebar == 314)
     #expect(WorkspaceLayout(width:1920,desk:desk).sidebar == 318)
     desk.question = "Draft"
     desk.startChat()

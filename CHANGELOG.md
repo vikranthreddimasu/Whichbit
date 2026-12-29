@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.10.3](https://github.com/vikranthreddimasu/Whichbit/releases/tag/v1.10.3)
+
+- The sidebar shows more of each chat title and gives space back to the conversation when a panel opens.
+- Lighter text, simpler toolbar controls and shortcuts in tooltips keep the focus on the conversation.
+- Grouped citations now share one pair of brackets. Select any number to open its passage.
+
 ## [1.10.2](https://github.com/vikranthreddimasu/Whichbit/releases/tag/v1.10.2)
 
 - Long chats scroll more smoothly. Whichbit reuses formatted answers and loads earlier reply controls on demand.
