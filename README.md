@@ -4,7 +4,7 @@
 
 Ask questions about your files in separate chats, follow citations to the original passages and create study materials in Studio. Whichbit runs locally with Ollama.
 
-[Download for Mac](https://github.com/vikranthreddimasu/Whichbit/releases/download/v1.10.0/Whichbit-1.10.0-arm64.dmg) · [Website](https://whichbit.vikranth.me/) · [Release notes](https://github.com/vikranthreddimasu/Whichbit/releases/tag/v1.10.0) · [Changelog](CHANGELOG.md)
+[Download for Mac](https://github.com/vikranthreddimasu/Whichbit/releases/download/v1.10.1/Whichbit-1.10.1-arm64.dmg) · [Website](https://whichbit.vikranth.me/) · [Release notes](https://github.com/vikranthreddimasu/Whichbit/releases/tag/v1.10.1) · [Changelog](CHANGELOG.md)
 
 ![Whichbit showing the passage behind an answer in the fictional Redwood Forests notebook](website/public/preview.png)
 
@@ -20,10 +20,10 @@ This public build is ad hoc signed and has **not been notarized by Apple**. If m
 2. Only if you trust this copy, open **System Settings → Privacy & Security**. Scroll to Security, find Whichbit, click **Open Anyway** and confirm.
 3. If the button is missing, try launching Whichbit again. The option appears for about an hour after a blocked launch. Stop if macOS reports malware or damage.
 
-To check the download, save the [checksum](https://github.com/vikranthreddimasu/Whichbit/releases/download/v1.10.0/Whichbit-1.10.0-arm64.dmg.sha256) beside the DMG and run the following in that folder.
+To check the download, save the [checksum](https://github.com/vikranthreddimasu/Whichbit/releases/download/v1.10.1/Whichbit-1.10.1-arm64.dmg.sha256) beside the DMG and run the following in that folder.
 
 ```sh
-shasum -a 256 -c Whichbit-1.10.0-arm64.dmg.sha256
+shasum -a 256 -c Whichbit-1.10.1-arm64.dmg.sha256
 ```
 
 You can also [build from source](#build-and-test).

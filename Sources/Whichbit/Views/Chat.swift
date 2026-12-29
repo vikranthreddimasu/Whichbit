@@ -232,7 +232,7 @@ private struct ChatLog: View {
                             switch row {
                             case .answer(let turn,let streaming):
                                 bubble(turn.question)
-                                Answer(desk:desk,turn:turn,streaming:streaming)
+                                Answer(desk:desk,turn:turn,streaming:streaming,isLatest:turn.id == book.turns.last?.id)
                             case .interrupted(let item):
                                 InterruptedAnswer(desk:desk,item:item)
                             }
@@ -367,7 +367,11 @@ private struct AnswerParagraph: View, Equatable {
 struct Answer: View {
     let desk: Desk
     let turn: Turn
-    var streaming = false
+    let streaming: Bool
+    let isLatest: Bool
+    @State private var hovering = false
+    @FocusState private var toolsFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @AppStorage("readingSize") private var readingSize = "Default"
     var body: some View {
         VStack(alignment:.leading,spacing:11) {
@@ -392,6 +396,7 @@ struct Answer: View {
                     desk.show(.passages(turn.evidence,n,turn.id)); return .handled
                 })
             if !streaming {
+                let reveal = isLatest || hovering || toolsFocused
                 let (citations,coverage) = turn.citationSummary
                 if let coverage { Text(coverage).muted() }
                 if citations.isEmpty { Text("No valid citations. Verify this answer against the retrieved passages.").font(.caption).foregroundStyle(.orange) }
@@ -404,8 +409,18 @@ struct Answer: View {
                     IconButton("bookmark","Save to notes…") { desk.show(.note(turn)) }
                     CopyButton(desk:desk,title:"Copy with sources") { References.markdown(turn.answer,turn.evidence) }
                     IconButton("arrow.clockwise","Ask again") { desk.generate(focus:turn.question) }.disabled(desk.busy)
-                }.padding(.leading,-6)
+                }
+                .padding(.leading,-6)
+                // Keep the row in the focus order and reserve its space as the pointer moves.
+                .focused($toolsFocused)
+                .opacity(reveal ? 1 : 0.001)
+                .allowsHitTesting(reveal)
+                .animation(reducedMotion ? nil : .easeOut(duration:0.1),value:reveal)
             }
         }
+        .frame(maxWidth:.infinity,alignment:.leading)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onDisappear { hovering = false }
     }
 }

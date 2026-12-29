@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.10.1](https://github.com/vikranthreddimasu/Whichbit/releases/tag/v1.10.1)
+
+- The latest reply keeps its tools visible. Hover over an earlier answer or tab to its tools to show them without moving the conversation.
+- The sample notebook shows just its title in the toolbar. The notebook menu still identifies the fictional field study.
+- The website has updated screenshots and shorter first-launch instructions.
+
 ## [1.10.0](https://github.com/vikranthreddimasu/Whichbit/releases/tag/v1.10.0)
 
 - Ask questions about ready sources while other files import. Retry individual files or skip duplicates.
