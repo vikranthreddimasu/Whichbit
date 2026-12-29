@@ -142,7 +142,6 @@ struct Conversation: View {
                 if desk.engine.ready {
                     Button { desk.openFly(.models) } label: {
                         HStack(spacing:5) {
-                            Image(systemName:"cpu").font(.system(size:13)).accessibilityHidden(true)
                             Text(desk.engine.displayName).lineLimit(1).truncationMode(.middle)
                             Image(systemName:"chevron.down").font(.system(size:9,weight:.medium))
                         }.foregroundStyle(Color.ink).padding(.horizontal,7).frame(height:30)
@@ -232,7 +231,7 @@ private struct ChatLog: View {
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:26) {
                     ForEach(ChatTranscript(desk:desk)) { row in
-                        VStack(alignment:.leading,spacing:22) {
+                        VStack(alignment:.leading,spacing:28) {
                             switch row {
                             case .answer(let turn,let streaming):
                                 bubble(turn.question)
@@ -303,7 +302,7 @@ private struct ChatLog: View {
     func bubble(_ text: String) -> some View {
         HStack {
             Spacer(minLength:45)
-            Text(text).font(.reading(readingSize)).lineSpacing(4).textSelection(.enabled).padding(.horizontal,16).padding(.vertical,11)
+            Text(text).font(.reading(readingSize)).tracking(0.15).lineSpacing(5).textSelection(.enabled).padding(.horizontal,17).padding(.vertical,12)
                 .background(Color.question,in:.rect(cornerRadius:21))
                 .frame(maxWidth:568,alignment:.trailing)
         }
@@ -353,11 +352,21 @@ extension References {
             var start = body.startIndex
             var linked = ""
             for (range,numbers) in groups(in:body) {
-                linked += body[start..<range.lowerBound]
-                linked += numbers.map { n in
-                    guard (1...count).contains(n) else { return "[\(n)]" }
-                    return "[\\[\(n)\\]](folio://ref/\(n))"
-                }.joined(separator:"\u{2009}")
+                let preceding = body[start..<range.lowerBound]
+                // Keep the citation with the last word when the inspector narrows the column.
+                if preceding.last == " " {
+                    linked += preceding.dropLast() + "\u{00a0}"
+                } else {
+                    linked += preceding
+                }
+                let validGroup = numbers.allSatisfy { (1...count).contains($0) }
+                for (index,n) in numbers.enumerated() {
+                    if index > 0 { linked += validGroup ? "\u{00a0}" : " " }
+                    guard (1...count).contains(n) else { linked += "[\(n)]"; continue }
+                    let prefix = index == 0 || !validGroup ? "\\[" : ""
+                    let suffix = index == numbers.count - 1 || !validGroup ? "\\]" : ","
+                    linked += "[\(prefix)\(n)\(suffix)](folio://ref/\(n))"
+                }
                 start = range.upperBound
             }
             if start != body.startIndex { text = linked + body[start...] }
@@ -365,7 +374,7 @@ extension References {
         var result = (try? AttributedString(markdown:text,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace))) ?? AttributedString(body)
         for run in result.runs where run.link?.scheme == "folio" {
             let active = run.link?.lastPathComponent == selected.map(String.init)
-            result[run.range].font = Font.system(size:12,weight:.semibold)
+            result[run.range].font = Font.system(size:12,weight:.medium)
             result[run.range].foregroundColor = active ? Color.paper : Color.citation
             if active { result[run.range].backgroundColor = Color.ink }
         }
@@ -444,7 +453,7 @@ private struct Answer: View {
                 } else {
                     Text(cache.text(for:turn,selected:selected))
                 }
-            }.tint(Color.emphasis).font(.reading(readingSize)).lineSpacing(5).textSelection(.enabled)
+            }.tint(Color.emphasis).font(.reading(readingSize)).tracking(0.15).lineSpacing(5).textSelection(.enabled)
                 .onChange(of:live?.text.isEmpty ?? true,initial:true) { _,empty in
                     if streaming && !empty { Performance.event("Stream visible") }
                 }
